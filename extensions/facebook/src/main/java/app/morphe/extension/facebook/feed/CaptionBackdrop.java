@@ -18,6 +18,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -47,6 +48,14 @@ import app.morphe.extension.shared.diagnostics.HookStatus;
  * makes ({@link #reelAuthor}), and the header says whose props it's building from ({@link #header})
  * before it asks for the box.
  *
+ * <p>The same header draws a feed video's name over the video itself, in its "on media" look, and that
+ * name can get the box from its own switch (#533). A feed post's name can also take a few lines where
+ * Facebook cuts it to one ({@link #nameLines}).
+ *
+ * <p>When the header puts its name into a column with the line under it (the date, "AI content", a
+ * song), the box goes on that column instead of the name, so it covers the date line too and no box edge
+ * runs through it ({@link #nameBlock}, {@link #forNameBlock}).
+ *
  * <p>Box darkness and Soft box edges set every box's look. With the switch for its kind off, paused,
  * before the settings are ready, or when anything here fails, the text keeps Facebook's look.
  */
@@ -72,6 +81,36 @@ public final class CaptionBackdrop {
     /** Counted each time a reel's name gets the box. */
     static final String REEL_NAMED = "reel name dimmed";
 
+    /** Counted each time a name drawn over a feed video gets the box (#533). */
+    static final String MEDIA_NAMED = "feed video name dimmed";
+
+    /** The member the report names once a header's name and the line under it have asked for one box (#490). */
+    static final String NAME_BLOCK = "post name block backdrop";
+
+    /** The member the report names once a full-screen video's date has asked for its box (#490). */
+    static final String VIEWER_DATE = "full-screen video date backdrop";
+
+    /** Counted each time the date under a full-screen video's caption gets the box. */
+    static final String VIEWER_DATED = "full-screen video date dimmed";
+
+    /** The member the report names once a group reel's name has asked for its box (#490). */
+    static final String GROUP_NAME = "group reel name backdrop";
+
+    /** Counted each time a group reel's name and the line under it get the box. */
+    static final String GROUP_NAMED = "group reel name dimmed";
+
+    /** The member the report names once a post header has read its name's line limit (#533). */
+    static final String NAME_LINES = "post name lines";
+
+    /** Counted each time a post's name gets room for more than Facebook's lines. */
+    static final String NAME_WIDENED = "post name given more lines";
+
+    /** The lines a post's name may take with Show full names on: room for a long name and what follows it. */
+    static final int FULL_NAME_LINES = 4;
+
+    /** What the header's look starts with when it's drawn over a photo or a video. */
+    private static final String[] MEDIA_LOOKS = {"ON_MEDIA", "ON_OVERLAY"};
+
     /** Box darkness when its row is blank, in percent: close to the box behind video subtitles. */
     public static final int DEFAULT_DARKNESS = 70;
     public static final int MIN_DARKNESS = 10;
@@ -88,17 +127,33 @@ public final class CaptionBackdrop {
 
     private static final String FAMILY = FamilyNames.FULL_POST_TEXT;
 
-    /** Header props the reel's author component made while Dark box behind reel names was on. */
+    /**
+     * Header props the reel's author component made while a switch that tells a reel's header apart
+     * was on: Dark box behind reel names, Dark box behind feed video names or Show full names.
+     */
     private static final Set<Object> REEL_AUTHORS = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<>()));
 
     /** Whether the header building on this thread right now builds from a reel author's props. */
     private static final ThreadLocal<Boolean> REEL_HEADER = new ThreadLocal<>();
 
+    /** Whether the header building on this thread right now draws a feed post's name over its photo or video. */
+    private static final ThreadLocal<Boolean> MEDIA_HEADER = new ThreadLocal<>();
+
+    /** Whether the header building on this thread right now puts its name into a column with the line under it. */
+    private static final ThreadLocal<Boolean> NAME_BLOCK_STARTED = new ThreadLocal<>();
+
+    /** The header looks already written to the log, so each shows once. */
+    private static final Set<String> LOOKS_LOGGED = Collections.synchronizedSet(new HashSet<>());
+
     private static volatile boolean logged;
     private static volatile boolean loggedFolded;
     private static volatile boolean loggedStory;
     private static volatile boolean loggedReel;
+    private static volatile boolean loggedMedia;
+    private static volatile boolean loggedLines;
+    private static volatile boolean loggedViewerDate;
+    private static volatile boolean loggedGroup;
 
     private CaptionBackdrop() {
     }
@@ -118,6 +173,16 @@ public final class CaptionBackdrop {
 
     /** Whether this build boxes a reel's name; the patch answers true. */
     public static boolean reelNamesInBuild() {
+        return false;
+    }
+
+    /** Whether this build boxes a name drawn over a feed video (#533); the patch answers true. */
+    public static boolean feedVideoNamesInBuild() {
+        return false;
+    }
+
+    /** Whether this build lets a post's name take more lines (#533); the patch answers true. */
+    public static boolean fullNamesInBuild() {
         return false;
     }
 
@@ -143,17 +208,19 @@ public final class CaptionBackdrop {
     }
 
     /**
-     * The hook, right before a reel caption's text component is built, handed its line limit. Answers
-     * the box for an open caption while Dark box behind open captions is on, and for a folded one
-     * while Dark box behind folded captions is, otherwise null, which keeps Facebook's look.
+     * The hook, right before a reel caption's text component is built, handed its line limit and its
+     * text. Answers the box for an open caption while Dark box behind open captions is on, and for a
+     * folded one while Dark box behind folded captions is, otherwise null, which keeps Facebook's look.
+     * A reel with no caption still builds an empty one, and a box behind it drew as a thin dark line
+     * under the reel's name (#490), so a caption with nothing to show gets null too.
      */
-    public static Drawable forCaption(int maxLines) {
+    public static Drawable forCaption(int maxLines, @Nullable CharSequence text) {
         try {
             HookStatus.bound(FAMILY, BACKDROP);
             boolean open = maxLines == Integer.MAX_VALUE;
             // A folded caption shows a few lines; a limit of none shows no text to put a box behind.
             boolean folded = !open && maxLines > 0;
-            if (!(open || folded) || !Utils.settingsReady()) return null;
+            if (!(open || folded) || !shows(text) || !Utils.settingsReady()) return null;
             if (open ? !Settings.DIM_OPEN_REEL_CAPTIONS.get() : !Settings.DIM_FOLDED_REEL_CAPTIONS.get()) return null;
             HookStatus.invoked(FAMILY);
             if (open) {
@@ -175,6 +242,17 @@ public final class CaptionBackdrop {
             HookStatus.threw(FAMILY, BACKDROP, failure);
             return null;
         }
+    }
+
+    /** Whether [text] has a character that draws: not null, and more than spaces, line breaks and zero-width marks. */
+    static boolean shows(@Nullable CharSequence text) {
+        if (text == null) return false;
+        for (int at = 0; at < text.length(); ) {
+            int c = Character.codePointAt(text, at);
+            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c) && Character.getType(c) != Character.FORMAT) return true;
+            at += Character.charCount(c);
+        }
+        return false;
     }
 
     /**
@@ -201,47 +279,190 @@ public final class CaptionBackdrop {
 
     /**
      * The hook, right after the reel's author component makes its post header's props. Marks them
-     * while Dark box behind reel names is on, so the header knows it's drawing a reel's name.
+     * while a switch that treats a reel's header apart is on, so the header knows it's drawing a
+     * reel's name: Dark box behind reel names boxes it, and the other two leave it as Facebook drew it.
      */
     public static void reelAuthor(@Nullable Object props) {
         try {
-            if (props != null && Utils.settingsReady() && Settings.DIM_REEL_NAMES.get()) REEL_AUTHORS.add(props);
+            if (props != null && Utils.settingsReady() && (Settings.DIM_REEL_NAMES.get()
+                    || Settings.DIM_FEED_VIDEO_NAMES.get() || Settings.SHOW_FULL_NAMES.get())) {
+                REEL_AUTHORS.add(props);
+            }
         } catch (Throwable failure) {
-            HookStatus.threw(FAMILY, REEL_NAME, failure);
-        }
-    }
-
-    /** The hook, as the post header starts building its name from [props]: a feed post's or a reel's. */
-    public static void header(@Nullable Object props) {
-        try {
-            REEL_HEADER.set(props != null && !REEL_AUTHORS.isEmpty() && REEL_AUTHORS.contains(props));
-        } catch (Throwable failure) {
-            REEL_HEADER.set(false);
             HookStatus.threw(FAMILY, REEL_NAME, failure);
         }
     }
 
     /**
+     * The hook, as the post header starts building its name from [props]: a feed post's or a reel's.
+     * [look] is how the header is drawn (an enum such as DEFAULT or ON_MEDIA), or null when the build
+     * doesn't hand it over.
+     */
+    public static void header(@Nullable Object props, @Nullable Object look) {
+        try {
+            boolean reel = props != null && !REEL_AUTHORS.isEmpty() && REEL_AUTHORS.contains(props);
+            REEL_HEADER.set(reel);
+            MEDIA_HEADER.set(!reel && onMedia(look));
+        } catch (Throwable failure) {
+            REEL_HEADER.set(false);
+            MEDIA_HEADER.set(false);
+            HookStatus.threw(FAMILY, REEL_NAME, failure);
+        }
+    }
+
+    /** Whether the header's [look] draws it over a photo or a video. Each look is logged the first time it's seen. */
+    static boolean onMedia(@Nullable Object look) {
+        if (!(look instanceof Enum)) return false;
+        String name = ((Enum<?>) look).name();
+        if (LOOKS_LOGGED.size() < 16 && LOOKS_LOGGED.add(name)) {
+            Logger.printDebug(() -> "Full post text: a post header drawn in its " + name + " look");
+        }
+        for (String media : MEDIA_LOOKS) {
+            if (name.startsWith(media)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The hook, right after the post header reads how many lines its name may take (#533). With Show
+     * full names on, a feed post's name cut to fewer than {@link #FULL_NAME_LINES} lines gets that many,
+     * so a long one wraps onto the next line; a name that fits still takes one. A reel's name, and
+     * every name with the switch off, paused or before the settings are ready, keeps Facebook's limit.
+     */
+    public static int nameLines(int lines) {
+        try {
+            HookStatus.bound(FAMILY, NAME_LINES);
+            if (lines < 1 || lines >= FULL_NAME_LINES) return lines;
+            if (Boolean.TRUE.equals(REEL_HEADER.get())) return lines;
+            if (!Utils.settingsReady() || !Settings.SHOW_FULL_NAMES.get()) return lines;
+            HookStatus.invoked(FAMILY);
+            HookStatus.counted(FAMILY, NAME_WIDENED);
+            if (!loggedLines) {
+                loggedLines = true;
+                Logger.printDebug(() -> "Full post text: a post's name may take " + FULL_NAME_LINES
+                        + " lines instead of " + lines);
+            }
+            return FULL_NAME_LINES;
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, NAME_LINES, failure);
+            return lines;
+        }
+    }
+
+    /**
      * The hook, right after the post header hands its text builder the name. Answers the box while
-     * Dark box behind reel names is on and the header builds from a reel author's props, otherwise
-     * null.
+     * Dark box behind reel names is on and the header builds from a reel author's props, or while Dark
+     * box behind feed video names is on and a feed post's header is drawn over its video; otherwise
+     * null. A name going into a column with the line under it gets null: the column takes the box
+     * ({@link #forNameBlock}).
      */
     public static Drawable forReelName() {
         try {
             HookStatus.bound(FAMILY, REEL_NAME);
-            if (!Boolean.TRUE.equals(REEL_HEADER.get())) return null;
+            if (Boolean.TRUE.equals(NAME_BLOCK_STARTED.get())) return null;
+            return nameBox();
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, REEL_NAME, failure);
+            return null;
+        }
+    }
+
+    /**
+     * The hook, as a post header makes the list for the column that holds its name and the line under it
+     * (the date, "AI content", a song). The name built next leaves its box to that column (#490).
+     */
+    public static void nameBlock() {
+        NAME_BLOCK_STARTED.set(true);
+    }
+
+    /**
+     * The hook, right before the post header makes the column holding its name and the line under it.
+     * Answers the box the name alone would have got ({@link #forReelName}), so one box covers the name
+     * and its date line, with no edge running through the date (#490). Null when no column was started
+     * on this thread, or when the name's switch is off.
+     */
+    public static Drawable forNameBlock() {
+        try {
+            HookStatus.bound(FAMILY, NAME_BLOCK);
+            boolean started = Boolean.TRUE.equals(NAME_BLOCK_STARTED.get());
+            NAME_BLOCK_STARTED.set(false);
+            return started ? nameBox() : null;
+        } catch (Throwable failure) {
+            NAME_BLOCK_STARTED.set(false);
+            HookStatus.threw(FAMILY, NAME_BLOCK, failure);
+            return null;
+        }
+    }
+
+    /**
+     * The hook, right before the details of a video open in the full-screen player (a feed video, a Page's
+     * reel) take the post's date, the line under the caption (#490). Answers the box while Dark box behind
+     * open captions or Dark box behind folded captions is on, so the date gets the box the caption above it
+     * has, otherwise null, which keeps Facebook's look. The date goes into its own Litho style, so the box
+     * covers it alone and never doubles up on the caption's.
+     */
+    public static Drawable forViewerDate() {
+        try {
+            HookStatus.bound(FAMILY, VIEWER_DATE);
+            if (!Utils.settingsReady()) return null;
+            if (!Settings.DIM_OPEN_REEL_CAPTIONS.get() && !Settings.DIM_FOLDED_REEL_CAPTIONS.get()) return null;
+            HookStatus.invoked(FAMILY);
+            HookStatus.counted(FAMILY, VIEWER_DATED);
+            if (!loggedViewerDate) {
+                loggedViewerDate = true;
+                Logger.printDebug(() -> "Full post text: a full-screen video's date got its dark box");
+            }
+            return box();
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, VIEWER_DATE, failure);
+            return null;
+        }
+    }
+
+    /**
+     * The hook, right before a group reel's author line makes the column holding the group's name and the
+     * line under it (who posted it, when). Answers the box while Dark box behind reel names is on, otherwise
+     * null. A group reel draws that line with a component of its own, never through the post header the
+     * other reels' names go through, so {@link #forReelName} never sees it (#490).
+     */
+    public static Drawable forGroupName() {
+        try {
+            HookStatus.bound(FAMILY, GROUP_NAME);
             if (!Utils.settingsReady() || !Settings.DIM_REEL_NAMES.get()) return null;
             HookStatus.invoked(FAMILY);
+            HookStatus.counted(FAMILY, GROUP_NAMED);
+            if (!loggedGroup) {
+                loggedGroup = true;
+                Logger.printDebug(() -> "Full post text: a group reel's name got its dark box");
+            }
+            return box();
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, GROUP_NAME, failure);
+            return null;
+        }
+    }
+
+    /** The box for the name the header on this thread builds, or null: see {@link #forReelName}. */
+    private static Drawable nameBox() {
+        boolean reel = Boolean.TRUE.equals(REEL_HEADER.get());
+        if (!reel && !Boolean.TRUE.equals(MEDIA_HEADER.get())) return null;
+        if (!Utils.settingsReady()) return null;
+        if (reel ? !Settings.DIM_REEL_NAMES.get() : !Settings.DIM_FEED_VIDEO_NAMES.get()) return null;
+        HookStatus.invoked(FAMILY);
+        if (reel) {
             HookStatus.counted(FAMILY, REEL_NAMED);
             if (!loggedReel) {
                 loggedReel = true;
                 Logger.printDebug(() -> "Full post text: a reel's name got its dark box");
             }
-            return box();
-        } catch (Throwable failure) {
-            HookStatus.threw(FAMILY, REEL_NAME, failure);
-            return null;
+        } else {
+            HookStatus.counted(FAMILY, MEDIA_NAMED);
+            if (!loggedMedia) {
+                loggedMedia = true;
+                Logger.printDebug(() -> "Full post text: a name over a feed video got its dark box");
+            }
         }
+        return box();
     }
 
     /**

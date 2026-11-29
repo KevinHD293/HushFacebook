@@ -48,6 +48,9 @@ public class CaptionBackdropTest {
     /** The few lines Facebook gives a folded caption (585 passes a small count like this). */
     private static final int FOLDED = 2;
 
+    /** A reel's caption text. */
+    private static final String CAPTION = "Sunset at the lake";
+
     @Before
     public void start() {
         HookStatus.clear();
@@ -60,9 +63,12 @@ public class CaptionBackdropTest {
         Settings.DIM_FOLDED_REEL_CAPTIONS.resetToDefault();
         Settings.DIM_STORY_NAMES.resetToDefault();
         Settings.DIM_REEL_NAMES.resetToDefault();
+        Settings.DIM_FEED_VIDEO_NAMES.resetToDefault();
+        Settings.SHOW_FULL_NAMES.resetToDefault();
         Settings.TEXT_BOX_DARKNESS.resetToDefault();
         Settings.SOFT_TEXT_BOXES.resetToDefault();
-        CaptionBackdrop.header(null);
+        CaptionBackdrop.header(null, null);
+        CaptionBackdrop.forNameBlock();
         HookStatus.clear();
     }
 
@@ -76,14 +82,14 @@ public class CaptionBackdropTest {
     @Test
     public void offByDefaultNoCaptionGetsABox() {
         assertFalse("the switch doesn't start off", Settings.DIM_OPEN_REEL_CAPTIONS.get());
-        assertNull("an open caption got a box with the switch off", CaptionBackdrop.forCaption(Integer.MAX_VALUE));
-        assertNull(CaptionBackdrop.forCaption(FOLDED));
+        assertNull("an open caption got a box with the switch off", CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION));
+        assertNull(CaptionBackdrop.forCaption(FOLDED, CAPTION));
     }
 
     @Test
     public void onAnOpenCaptionGetsADarkRoundedBoxThatKeepsItsPlace() {
         Settings.DIM_OPEN_REEL_CAPTIONS.save(true);
-        Drawable box = CaptionBackdrop.forCaption(Integer.MAX_VALUE);
+        Drawable box = CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION);
         assertNotNull("an open caption got no box", box);
         assertTrue(box instanceof GradientDrawable);
         GradientDrawable gradient = (GradientDrawable) box;
@@ -95,7 +101,7 @@ public class CaptionBackdropTest {
         Rect padding = new Rect();
         assertFalse("the box carries padding", box.getPadding(padding));
         assertEquals(new Rect(), padding);
-        assertNotSame("two captions share one drawable", box, CaptionBackdrop.forCaption(Integer.MAX_VALUE));
+        assertNotSame("two captions share one drawable", box, CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION));
         assertEquals(FamilyNames.FULL_POST_TEXT + ": invoked 2, 1 found, 0 missing. Counted: "
                 + CaptionBackdrop.DIMMED + " 2", statusLine());
     }
@@ -103,9 +109,78 @@ public class CaptionBackdropTest {
     @Test
     public void aFoldedCaptionKeepsFacebooksLook() {
         Settings.DIM_OPEN_REEL_CAPTIONS.save(true);
-        assertNull("a folded caption got a box", CaptionBackdrop.forCaption(FOLDED));
-        assertNull(CaptionBackdrop.forCaption(1));
-        assertNull(CaptionBackdrop.forCaption(0));
+        assertNull("a folded caption got a box", CaptionBackdrop.forCaption(FOLDED, CAPTION));
+        assertNull(CaptionBackdrop.forCaption(1, CAPTION));
+        assertNull(CaptionBackdrop.forCaption(0, CAPTION));
+    }
+
+    /**
+     * A reel with no caption still builds an empty one, and its box drew as a thin dark line under the
+     * reel's name (#490): nothing to show gets no box, open or folded, and isn't counted.
+     */
+    @Test
+    public void aCaptionWithNothingToShowGetsNoBox() {
+        Settings.DIM_OPEN_REEL_CAPTIONS.save(true);
+        Settings.DIM_FOLDED_REEL_CAPTIONS.save(true);
+        for (int limit : new int[] {Integer.MAX_VALUE, FOLDED}) {
+            assertNull("an empty caption got a box", CaptionBackdrop.forCaption(limit, ""));
+            assertNull("a caption with no text got a box", CaptionBackdrop.forCaption(limit, null));
+            assertNull("a caption of spaces and line breaks got a box", CaptionBackdrop.forCaption(limit, " \n\t "));
+            assertNull("a caption of no-break and zero-width spaces got a box",
+                    CaptionBackdrop.forCaption(limit, new String(new char[] {0x00a0, 0x200b, 0x2060})));
+        }
+        assertNotNull("a one-letter caption got no box", CaptionBackdrop.forCaption(FOLDED, " a "));
+        assertNotNull("an emoji caption got no box",
+                CaptionBackdrop.forCaption(Integer.MAX_VALUE, new String(Character.toChars(0x1f305))));
+        assertEquals(FamilyNames.FULL_POST_TEXT + ": invoked 2, 1 found, 0 missing. Counted: "
+                + CaptionBackdrop.FOLDED_DIMMED + " 1, " + CaptionBackdrop.DIMMED + " 1", statusLine());
+    }
+
+    /**
+     * The date under a video's caption in the full-screen player gets the box the caption above it has,
+     * from either caption switch, and keeps Facebook's look with both off or Hushfacebook paused (#490).
+     */
+    @Test
+    public void aFullScreenVideosDateFollowsTheCaptionSwitches() {
+        assertNull("the date got a box with both caption switches off", CaptionBackdrop.forViewerDate());
+        Settings.DIM_OPEN_REEL_CAPTIONS.save(true);
+        Drawable box = CaptionBackdrop.forViewerDate();
+        assertNotNull("the date got no box with Dark box behind open captions on", box);
+        assertEquals("the date's box isn't the caption's black", CaptionBackdrop.COLOR,
+                ((GradientDrawable) box).getColor().getDefaultColor());
+        assertFalse("the date's box carries padding", box.getPadding(new Rect()));
+        assertNotSame("two dates share one drawable", box, CaptionBackdrop.forViewerDate());
+        Settings.DIM_OPEN_REEL_CAPTIONS.save(false);
+        Settings.DIM_FOLDED_REEL_CAPTIONS.save(true);
+        assertNotNull("the date got no box with Dark box behind folded captions on", CaptionBackdrop.forViewerDate());
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertNull("a paused Hushfacebook still gave the date its box", CaptionBackdrop.forViewerDate());
+        PauseForTests.resume();
+        assertEquals(FamilyNames.FULL_POST_TEXT + ": invoked 3, 1 found, 0 missing. Counted: "
+                + CaptionBackdrop.VIEWER_DATED + " 3", statusLine());
+    }
+
+    /**
+     * A group reel's name and the line under it get one box from Dark box behind reel names, and keep
+     * Facebook's look with it off, with only the other name switches on, or Hushfacebook paused (#490).
+     */
+    @Test
+    public void aGroupReelsNameFollowsTheReelNameSwitch() {
+        Settings.DIM_FEED_VIDEO_NAMES.save(true);
+        Settings.DIM_STORY_NAMES.save(true);
+        assertNull("a group reel's name got a box with Dark box behind reel names off", CaptionBackdrop.forGroupName());
+        Settings.DIM_REEL_NAMES.save(true);
+        Drawable box = CaptionBackdrop.forGroupName();
+        assertNotNull("a group reel's name got no box with Dark box behind reel names on", box);
+        assertEquals("the group name's box isn't the reel name's black", CaptionBackdrop.COLOR,
+                ((GradientDrawable) box).getColor().getDefaultColor());
+        assertFalse("the group name's box carries padding", box.getPadding(new Rect()));
+        assertNotSame("two group reels share one drawable", box, CaptionBackdrop.forGroupName());
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertNull("a paused Hushfacebook still gave a group reel's name its box", CaptionBackdrop.forGroupName());
+        PauseForTests.resume();
+        assertEquals(FamilyNames.FULL_POST_TEXT + ": invoked 2, 1 found, 0 missing. Counted: "
+                + CaptionBackdrop.GROUP_NAMED + " 2", statusLine());
     }
 
     @Test
@@ -115,10 +190,10 @@ public class CaptionBackdropTest {
                 HushfacebookPause.Reason.SWITCH, HushfacebookPause.Reason.CRASH_LOOP}) {
             PauseForTests.pause(reason);
             assertNull("a Hushfacebook paused by " + reason + " still gave a caption its box",
-                    CaptionBackdrop.forCaption(Integer.MAX_VALUE));
+                    CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION));
             PauseForTests.resume();
         }
-        assertNotNull("resumed, an open caption got no box", CaptionBackdrop.forCaption(Integer.MAX_VALUE));
+        assertNotNull("resumed, an open caption got no box", CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION));
     }
 
     /** Dark box behind folded captions (#472): a folded caption gets the very box an open one does, and an open one is left to its own switch. */
@@ -126,7 +201,7 @@ public class CaptionBackdropTest {
     public void theFoldedSwitchGivesAFoldedCaptionTheSameBox() {
         assertFalse("the switch doesn't start off", Settings.DIM_FOLDED_REEL_CAPTIONS.get());
         Settings.DIM_FOLDED_REEL_CAPTIONS.save(true);
-        Drawable box = CaptionBackdrop.forCaption(FOLDED);
+        Drawable box = CaptionBackdrop.forCaption(FOLDED, CAPTION);
         assertNotNull("a folded caption got no box", box);
         GradientDrawable gradient = (GradientDrawable) box;
         assertEquals(CaptionBackdrop.COLOR, gradient.getColor().getDefaultColor());
@@ -134,9 +209,9 @@ public class CaptionBackdropTest {
                 gradient.getCornerRadius(), 0.01f);
         Rect padding = new Rect();
         assertFalse("the box carries padding", box.getPadding(padding));
-        assertNotNull("a one-line caption is folded too", CaptionBackdrop.forCaption(1));
-        assertNull("a caption with no lines has no text to box", CaptionBackdrop.forCaption(0));
-        assertNull("an open caption follows its own switch", CaptionBackdrop.forCaption(Integer.MAX_VALUE));
+        assertNotNull("a one-line caption is folded too", CaptionBackdrop.forCaption(1, CAPTION));
+        assertNull("a caption with no lines has no text to box", CaptionBackdrop.forCaption(0, CAPTION));
+        assertNull("an open caption follows its own switch", CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION));
         assertEquals(FamilyNames.FULL_POST_TEXT + ": invoked 2, 1 found, 0 missing. Counted: "
                 + CaptionBackdrop.FOLDED_DIMMED + " 2", statusLine());
     }
@@ -145,16 +220,16 @@ public class CaptionBackdropTest {
     public void bothSwitchesOnBoxEveryCaption() {
         Settings.DIM_OPEN_REEL_CAPTIONS.save(true);
         Settings.DIM_FOLDED_REEL_CAPTIONS.save(true);
-        assertNotNull(CaptionBackdrop.forCaption(FOLDED));
-        assertNotNull(CaptionBackdrop.forCaption(Integer.MAX_VALUE));
+        assertNotNull(CaptionBackdrop.forCaption(FOLDED, CAPTION));
+        assertNotNull(CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION));
         assertEquals(FamilyNames.FULL_POST_TEXT + ": invoked 2, 1 found, 0 missing. Counted: "
                 + CaptionBackdrop.FOLDED_DIMMED + " 1, " + CaptionBackdrop.DIMMED + " 1", statusLine());
 
         Settings.DIM_FOLDED_REEL_CAPTIONS.save(false);
-        assertNull("turned off, a folded caption keeps Facebook's look", CaptionBackdrop.forCaption(FOLDED));
+        assertNull("turned off, a folded caption keeps Facebook's look", CaptionBackdrop.forCaption(FOLDED, CAPTION));
         Settings.DIM_FOLDED_REEL_CAPTIONS.save(true);
         PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
-        assertNull("paused, a folded caption keeps Facebook's look", CaptionBackdrop.forCaption(FOLDED));
+        assertNull("paused, a folded caption keeps Facebook's look", CaptionBackdrop.forCaption(FOLDED, CAPTION));
     }
 
     /** Box darkness (#490): a percent from 10 to 100, blank or not a number for the subtitle black. */
@@ -176,7 +251,7 @@ public class CaptionBackdropTest {
         Settings.DIM_OPEN_REEL_CAPTIONS.save(true);
         Settings.DIM_STORY_NAMES.save(true);
         Settings.TEXT_BOX_DARKNESS.save("40");
-        assertEquals(0x66000000, ((GradientDrawable) CaptionBackdrop.forCaption(Integer.MAX_VALUE)).getColor().getDefaultColor());
+        assertEquals(0x66000000, ((GradientDrawable) CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION)).getColor().getDefaultColor());
         assertEquals(0x66000000, ((GradientDrawable) CaptionBackdrop.forStoryName()).getColor().getDefaultColor());
     }
 
@@ -186,7 +261,7 @@ public class CaptionBackdropTest {
         Settings.DIM_OPEN_REEL_CAPTIONS.save(true);
         Settings.SOFT_TEXT_BOXES.save(true);
         Settings.TEXT_BOX_DARKNESS.save("80");
-        Drawable box = CaptionBackdrop.forCaption(Integer.MAX_VALUE);
+        Drawable box = CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION);
         assertTrue("soft edges gave a plain box", box instanceof CaptionBackdrop.SoftBox);
         CaptionBackdrop.SoftBox soft = (CaptionBackdrop.SoftBox) box;
         float density = Resources.getSystem().getDisplayMetrics().density;
@@ -202,7 +277,7 @@ public class CaptionBackdropTest {
         box.draw(new Canvas(Bitmap.createBitmap(220, 60, Bitmap.Config.ARGB_8888)));
         box.setAlpha(128);
         assertEquals("a faded box keeps its own darkness under it", Math.round(0xCC * 128 / 255f), soft.paint.getAlpha());
-        assertNotSame(box, CaptionBackdrop.forCaption(Integer.MAX_VALUE));
+        assertNotSame(box, CaptionBackdrop.forCaption(Integer.MAX_VALUE, CAPTION));
     }
 
     /** Dark box behind story names (#490): the names in the stories row and on an open story. */
@@ -237,25 +312,27 @@ public class CaptionBackdropTest {
         Object reelAuthor = new Object();
         Object feedPost = new Object();
         CaptionBackdrop.reelAuthor(reelAuthor);
-        CaptionBackdrop.header(reelAuthor);
+        CaptionBackdrop.header(reelAuthor, null);
         assertNull("a reel name got a box with the switch off", CaptionBackdrop.forReelName());
 
         Settings.DIM_REEL_NAMES.save(true);
         CaptionBackdrop.reelAuthor(reelAuthor);
-        CaptionBackdrop.header(feedPost);
+        CaptionBackdrop.header(feedPost, null);
         assertNull("a feed post's name got the reel box", CaptionBackdrop.forReelName());
-        CaptionBackdrop.header(reelAuthor);
+        CaptionBackdrop.header(feedPost, Look.ON_MEDIA);
+        assertNull("a feed video's name got the reel box", CaptionBackdrop.forReelName());
+        CaptionBackdrop.header(reelAuthor, null);
         Drawable box = CaptionBackdrop.forReelName();
         assertNotNull("the reel author's name got no box", box);
         assertEquals(CaptionBackdrop.COLOR, ((GradientDrawable) box).getColor().getDefaultColor());
-        CaptionBackdrop.header(feedPost);
+        CaptionBackdrop.header(feedPost, null);
         assertNull("the next header, a feed post's, kept the box", CaptionBackdrop.forReelName());
-        CaptionBackdrop.header(null);
+        CaptionBackdrop.header(null, null);
         assertNull(CaptionBackdrop.forReelName());
         assertEquals(FamilyNames.FULL_POST_TEXT + ": invoked 1, 1 found, 0 missing. Counted: "
                 + CaptionBackdrop.REEL_NAMED + " 1", statusLine());
 
-        CaptionBackdrop.header(reelAuthor);
+        CaptionBackdrop.header(reelAuthor, null);
         Settings.DIM_REEL_NAMES.save(false);
         assertNull("turned off, a reel name keeps Facebook's look", CaptionBackdrop.forReelName());
         Settings.DIM_REEL_NAMES.save(true);
@@ -268,11 +345,133 @@ public class CaptionBackdropTest {
         Object reelAuthor = new Object();
         CaptionBackdrop.reelAuthor(reelAuthor);
         Settings.DIM_REEL_NAMES.save(true);
-        CaptionBackdrop.header(reelAuthor);
+        CaptionBackdrop.header(reelAuthor, null);
         assertNull("a header made with the switch off got the box", CaptionBackdrop.forReelName());
         Object next = new Object();
         CaptionBackdrop.reelAuthor(next);
-        CaptionBackdrop.header(next);
+        CaptionBackdrop.header(next, null);
         assertNotNull("the next reel's name got no box", CaptionBackdrop.forReelName());
+    }
+
+    /** The post header's looks, by the names 588's enum gives them. */
+    private enum Look { DEFAULT, ON_SURFACE, ON_MEDIA, ON_OVERLAY_LIGHT, ON_OVERLAY_EXTRA_LIGHT }
+
+    /**
+     * Dark box behind feed video names (#533): a feed post's header drawn over its video, in the
+     * ON_MEDIA or an ON_OVERLAY look, gets the box. A header in its everyday look, and a reel's, which
+     * has its own switch, keep Facebook's look.
+     */
+    @Test
+    public void aNameDrawnOverAFeedVideoGetsTheBox() {
+        assertFalse(CaptionBackdrop.feedVideoNamesInBuild());
+        Object feedPost = new Object();
+        CaptionBackdrop.header(feedPost, Look.ON_MEDIA);
+        assertNull("a feed video's name got a box with the switch off", CaptionBackdrop.forReelName());
+
+        Settings.DIM_FEED_VIDEO_NAMES.save(true);
+        CaptionBackdrop.header(feedPost, Look.ON_MEDIA);
+        Drawable box = CaptionBackdrop.forReelName();
+        assertNotNull("a name over a feed video got no box", box);
+        assertEquals(CaptionBackdrop.COLOR, ((GradientDrawable) box).getColor().getDefaultColor());
+        CaptionBackdrop.header(feedPost, Look.ON_OVERLAY_LIGHT);
+        assertNotNull("a name over a light overlay got no box", CaptionBackdrop.forReelName());
+        CaptionBackdrop.header(feedPost, Look.ON_OVERLAY_EXTRA_LIGHT);
+        assertNotNull(CaptionBackdrop.forReelName());
+        for (Object look : new Object[] {Look.DEFAULT, Look.ON_SURFACE, "ON_MEDIA", null}) {
+            CaptionBackdrop.header(feedPost, look);
+            assertNull("a name in the " + look + " look got the box", CaptionBackdrop.forReelName());
+        }
+        assertTrue(statusLine(), statusLine().contains(CaptionBackdrop.MEDIA_NAMED + " 3"));
+
+        // A reel's header keeps to Dark box behind reel names, which is off here.
+        Object reelAuthor = new Object();
+        CaptionBackdrop.reelAuthor(reelAuthor);
+        CaptionBackdrop.header(reelAuthor, Look.ON_MEDIA);
+        assertNull("a reel's name got the feed video box", CaptionBackdrop.forReelName());
+
+        CaptionBackdrop.header(feedPost, Look.ON_MEDIA);
+        Settings.DIM_FEED_VIDEO_NAMES.save(false);
+        assertNull("turned off, a feed video's name keeps Facebook's look", CaptionBackdrop.forReelName());
+        Settings.DIM_FEED_VIDEO_NAMES.save(true);
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertNull("paused, a feed video's name keeps Facebook's look", CaptionBackdrop.forReelName());
+    }
+
+    /**
+     * A name the header puts into a column with the line under it (the date, "AI content", a song) leaves
+     * its box to that column, so one box covers both and no edge runs through the date (#490). A reel's
+     * and a feed video's names do this under their own switches; a name with no column keeps its own box,
+     * and a column nobody started gets none.
+     */
+    @Test
+    public void aNameAndTheLineUnderItShareOneBox() {
+        Object reelAuthor = new Object();
+        Settings.DIM_REEL_NAMES.save(true);
+        CaptionBackdrop.reelAuthor(reelAuthor);
+        CaptionBackdrop.nameBlock();
+        CaptionBackdrop.header(reelAuthor, null);
+        assertNull("a reel's name in a column got a box of its own", CaptionBackdrop.forReelName());
+        Drawable box = CaptionBackdrop.forNameBlock();
+        assertNotNull("a reel's name and date line got no box", box);
+        assertEquals(CaptionBackdrop.COLOR, ((GradientDrawable) box).getColor().getDefaultColor());
+        assertNull("a column nobody started got a box", CaptionBackdrop.forNameBlock());
+        assertNotNull("after its column, the next name alone got no box", CaptionBackdrop.forReelName());
+        assertTrue(statusLine(), statusLine().contains(CaptionBackdrop.REEL_NAMED + " 2"));
+
+        Object feedPost = new Object();
+        CaptionBackdrop.nameBlock();
+        CaptionBackdrop.header(feedPost, Look.ON_MEDIA);
+        assertNull("a feed video's name and date got a box with their switch off", CaptionBackdrop.forNameBlock());
+        Settings.DIM_FEED_VIDEO_NAMES.save(true);
+        CaptionBackdrop.nameBlock();
+        CaptionBackdrop.header(feedPost, Look.ON_MEDIA);
+        assertNull(CaptionBackdrop.forReelName());
+        assertNotNull("a feed video's name and date line got no box", CaptionBackdrop.forNameBlock());
+        CaptionBackdrop.nameBlock();
+        CaptionBackdrop.header(feedPost, Look.DEFAULT);
+        assertNull("a feed post's everyday header got the box", CaptionBackdrop.forNameBlock());
+
+        CaptionBackdrop.nameBlock();
+        CaptionBackdrop.header(reelAuthor, null);
+        Settings.DIM_REEL_NAMES.save(false);
+        assertNull("turned off, a reel's name and date keep Facebook's look", CaptionBackdrop.forNameBlock());
+        Settings.DIM_REEL_NAMES.save(true);
+        CaptionBackdrop.nameBlock();
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertNull("paused, a reel's name and date keep Facebook's look", CaptionBackdrop.forNameBlock());
+    }
+
+    /**
+     * Show full names (#533): a feed post's name Facebook cuts to a line or two gets room for four, so
+     * a long one wraps instead of ending in "...". A reel's name, a limit already that big, no limit,
+     * the switch off and a paused Hushfacebook keep Facebook's count.
+     */
+    @Test
+    public void aLongPostNameGetsMoreLines() {
+        assertFalse(CaptionBackdrop.fullNamesInBuild());
+        Object feedPost = new Object();
+        CaptionBackdrop.header(feedPost, Look.DEFAULT);
+        assertEquals("the switch off changed the lines", 1, CaptionBackdrop.nameLines(1));
+
+        Settings.SHOW_FULL_NAMES.save(true);
+        CaptionBackdrop.header(feedPost, Look.DEFAULT);
+        assertEquals(CaptionBackdrop.FULL_NAME_LINES, CaptionBackdrop.nameLines(1));
+        assertEquals(CaptionBackdrop.FULL_NAME_LINES, CaptionBackdrop.nameLines(2));
+        CaptionBackdrop.header(feedPost, Look.ON_MEDIA);
+        assertEquals("a name over a feed video kept one line", CaptionBackdrop.FULL_NAME_LINES, CaptionBackdrop.nameLines(1));
+        assertEquals(CaptionBackdrop.FULL_NAME_LINES, CaptionBackdrop.nameLines(CaptionBackdrop.FULL_NAME_LINES));
+        assertEquals("a bigger limit got smaller", 6, CaptionBackdrop.nameLines(6));
+        assertEquals("no limit got one", Integer.MAX_VALUE, CaptionBackdrop.nameLines(Integer.MAX_VALUE));
+        assertEquals(0, CaptionBackdrop.nameLines(0));
+        assertTrue(statusLine(), statusLine().contains(CaptionBackdrop.NAME_WIDENED + " 3"));
+
+        Object reelAuthor = new Object();
+        CaptionBackdrop.reelAuthor(reelAuthor);
+        CaptionBackdrop.header(reelAuthor, null);
+        assertEquals("a reel's name got more lines", 1, CaptionBackdrop.nameLines(1));
+
+        CaptionBackdrop.header(feedPost, null);
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertEquals("paused, a post's name got more lines", 1, CaptionBackdrop.nameLines(1));
     }
 }

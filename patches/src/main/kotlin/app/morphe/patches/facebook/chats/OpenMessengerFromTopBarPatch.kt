@@ -9,7 +9,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLa
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.facebook.feed.methodsNaming
@@ -20,6 +20,7 @@ import app.morphe.patches.facebook.media.taptoplay.touchDispatches
 import app.morphe.patches.facebook.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.facebook.misc.extension.enableStatus
 import app.morphe.patches.facebook.misc.extension.parameterRegister
+import app.morphe.patches.facebook.misc.extension.parameterRegisterNumber
 import app.morphe.patches.facebook.misc.extension.patchLog
 import app.morphe.patches.facebook.misc.extension.requireLocals
 import app.morphe.patches.facebook.misc.settings.settingsPatch
@@ -29,6 +30,7 @@ import app.morphe.patches.facebook.notifications.postNothingWhenBlocked
 import app.morphe.patches.facebook.notifications.trayPost
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.classDefForEachReferencing
+import app.morphe.util.executeBytecode
 import app.morphe.util.returnEarly
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -77,9 +79,15 @@ internal const val CHATS_IN_MESSENGER = "$HANDOFF->chatsInMessenger()Z"
  * Message button on a profile and the rest of Facebook's chat routes open Messenger, as they
  * already do on accounts Meta hasn't moved into Facebook's Chats. A build without the gate keeps
  * the rest, says so in the patch log, and MessengerHandoff.chatsInBuild stays false.
+ *
+ * With no switch, the patch also goes first in the question Facebook asks before it starts its own
+ * call screen (CallRouteAnchors.kt, #568). Facebook sends the call to Messenger when the microphone
+ * or phone permission was turned down, and a re-signed Facebook can't see Messenger, so that ended
+ * on the Play Store page; the extension keeps the call in Facebook. A build without the question
+ * keeps the rest and says so in the patch log.
  */
 @Suppress("unused")
-val openMessengerFromTopBarPatch = bytecodePatch(
+val openMessengerFromTopBarPatch = patch(
     // The README table check reads this literal; ICON_PATCH carries the same text for the messages.
     name = "Open Messenger from the top bar",
     description = "Makes the Messenger icon at the top of Facebook open the Messenger app instead of Facebook's " +
@@ -88,14 +96,17 @@ val openMessengerFromTopBarPatch = bytecodePatch(
         "Messenger, a separate switch that starts off and leaves calls and chat notifications to Messenger " +
         "while it's installed and enabled. Restart Facebook after changing the switch or whether Messenger is " +
         "installed or enabled, so call routing updates. Open chats in Messenger, another switch that starts off, " +
-        "opens chats in Messenger instead of inside Facebook, the Message button on a profile included.",
+        "opens chats in Messenger instead of inside Facebook, the Message button on a profile included. A copy of " +
+        "Messenger under another name, like HushMessenger installed beside Meta's apps, works for it too. Calls you " +
+        "start in Facebook's chats open Facebook's own call screen, even where Facebook would send you to the Play " +
+        "Store page for Messenger.",
     default = true,
 ) {
     category("Chats")
     dependsOn(settingsPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         // 586 asks a string table for the Reels tab's entry point, so the tap is found by naming it.
         val resolve: (MethodReference) -> Method? = { call -> classDefByOrNull(call.definingClass)?.let { resolveStatic(it, call) } }
         val taps = methodsNaming(REELS_TAB_ENTRY) { isIconTapShaped(it) }.filter { isIconTap(it, resolve) }
@@ -108,7 +119,7 @@ val openMessengerFromTopBarPatch = bytecodePatch(
             "$ICON_PATCH: expected the tap to call one Messenger button handler " +
                 "(Context, FbUserSession, String, [String,] Z, Z)V, found ${calls.size}",
         )
-        val handler = classDefByOrNull(call.definingClass)?.let { buttonHandler(it, call) }
+        val handler = classDefByOrNull(call.definingClass)?.let { buttonHandler(it, call, resolve) }
             ?: throw PatchException(
                 "$ICON_PATCH: the tap's call to $call doesn't reach a static Messenger button handler loading \"$LONG_PRESS\"",
             )
@@ -126,6 +137,9 @@ val openMessengerFromTopBarPatch = bytecodePatch(
         val chatsInBuild = mutableClassDefBy(HANDOFF).methods.singleOrNull {
             it.name == "chatsInBuild" && it.returnType == "Z" && it.parameterTypes.isEmpty()
         } ?: throw PatchException("$ICON_PATCH: the extension has no $HANDOFF->chatsInBuild()")
+        val copyRouteInBuild = mutableClassDefBy(HANDOFF).methods.singleOrNull {
+            it.name == "copyRouteInBuild" && it.returnType == "Z" && it.parameterTypes.isEmpty()
+        } ?: throw PatchException("$ICON_PATCH: the extension has no $HANDOFF->copyRouteInBuild()")
         // The handoff is the second switch's; a build missing one of its anchors keeps the icon.
         val handoff = try {
             handoffTargets()
@@ -138,6 +152,20 @@ val openMessengerFromTopBarPatch = bytecodePatch(
             chatsGate()
         } catch (missing: PatchException) {
             patchLog.warning("${missing.message}, so $CHATS_SWITCH isn't in this build")
+            null
+        }
+        // Its launch hook opens a copy of Messenger (#614); without it the switch needs Meta's.
+        val launchers = if (gate == null) null else try {
+            messengerLaunchers()
+        } catch (missing: PatchException) {
+            patchLog.warning("${missing.message}, so $CHATS_SWITCH needs Meta's Messenger in this build")
+            null
+        }
+        // Calls stay in Facebook's call screen (#568), with no switch; a build without the question keeps the rest.
+        val callCheck = try {
+            callPermissionCheck()
+        } catch (missing: PatchException) {
+            patchLog.warning("${missing.message}, so a call Facebook hands to Messenger still opens the Play Store")
             null
         }
         mutableClassDefBy(tap.definingClass).methods.single { it.isSameAs(tap) }.openMessengerFirst(tapLongPress)
@@ -158,6 +186,16 @@ val openMessengerFromTopBarPatch = bytecodePatch(
         if (gate != null) {
             mutableClassDefBy(gate.definingClass).methods.single { it.isSameAs(gate) }.leaveChatsToMessengerFirst()
             chatsInBuild.returnEarly(true)
+            if (launchers != null) {
+                mutableClassDefBy(launchers.withLink.definingClass).methods.single { it.isSameAs(launchers.withLink) }
+                    .openInCopyFirst(link = 4)
+                mutableClassDefBy(launchers.plain.definingClass).methods.single { it.isSameAs(launchers.plain) }
+                    .openInCopyFirst(link = null)
+                copyRouteInBuild.returnEarly(true)
+            }
+        }
+        if (callCheck != null) {
+            mutableClassDefBy(callCheck.definingClass).methods.single { it.isSameAs(callCheck) }.keepCallInFacebookFirst()
         }
         enableStatus("messengerIcon")
     }
@@ -298,6 +336,72 @@ internal fun MutableMethod.leaveChatsToMessengerFirst() {
         0,
         """
             invoke-static {}, $CHATS_IN_MESSENGER
+            move-result v0
+            if-eqz v0, :facebook
+            const/4 v0, 0x0
+            return v0
+        """,
+        ExternalLabel("facebook", getInstruction(0)),
+    )
+}
+
+/**
+ * First thing in Facebook's call question (CallRouteAnchors.kt): hand the extension the context,
+ * copied down into v0, and answer false while it says the call stays in Facebook, so the router
+ * starts Facebook's own call screen. Otherwise the question runs from its own first instruction.
+ * v0 is free at index 0.
+ */
+/**
+ * Has one of Facebook's Messenger launches ask the extension first, handing it the launch's
+ * context, its intent and, for the launch with one, declared parameter [link], the chat's link
+ * (null otherwise), and return before starting anything when the extension opened a copy of
+ * Messenger (#614). A parameter in v0 to v15 goes in the call as it is; one further up is moved
+ * into a borrowed local first. v0 takes the answer.
+ */
+internal fun MutableMethod.openInCopyFirst(link: Int?) {
+    val moves = mutableListOf<String>()
+    val arguments = mutableListOf<String>()
+    var borrowed = 1
+    fun pass(index: Int) {
+        if (parameterRegisterNumber(index) <= 15) {
+            arguments += parameterRegister(index)
+        } else {
+            moves += "move-object/from16 v$borrowed, ${parameterRegister(index)}"
+            arguments += "v$borrowed"
+            borrowed++
+        }
+    }
+    pass(0)
+    pass(1)
+    if (link != null) {
+        if (parameterTypes[link].toString() != "Ljava/lang/String;") {
+            throw PatchException("$ICON_PATCH: $definingClass->$name has no link at parameter $link")
+        }
+        pass(link)
+    } else {
+        moves += "const/4 v0, 0x0"
+        arguments += "v0"
+    }
+    requireLocals(ICON_PATCH, borrowed)
+    addInstructionsWithLabels(0, """
+            ${moves.joinToString("\n            ")}
+            invoke-static { ${arguments.joinToString()} }, $OPEN_IN_COPY
+            move-result v0
+            if-eqz v0, :facebook
+            return-void
+        """, ExternalLabel("facebook", getInstruction(0)))
+}
+
+internal fun MutableMethod.keepCallInFacebookFirst() {
+    if (returnType != "Z" || parameterTypes.map(Any::toString) != listOf("Landroid/content/Context;")) {
+        throw PatchException("$ICON_PATCH: $definingClass->$name isn't a (Context)Z question")
+    }
+    requireLocals(ICON_PATCH, 1)
+    addInstructionsWithLabels(
+        0,
+        """
+            move-object/from16 v0, ${parameterRegister(0)}
+            invoke-static { v0 }, $KEEP_CALL_IN_FACEBOOK
             move-result v0
             if-eqz v0, :facebook
             const/4 v0, 0x0

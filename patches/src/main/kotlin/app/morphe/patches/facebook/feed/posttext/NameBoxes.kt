@@ -7,7 +7,14 @@ package app.morphe.patches.facebook.feed.posttext
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
+import app.morphe.patches.facebook.feed.isStringTable
+import app.morphe.patches.facebook.feed.methodsNaming
+import app.morphe.patches.facebook.feed.resolveStatic
+import app.morphe.patches.facebook.feed.tableStringAt
+import app.morphe.patches.facebook.misc.extension.localRegisterCount
+import app.morphe.util.ControlFlow
 import app.morphe.util.findMutableMethodOf
+import app.morphe.util.readsAfter
 import app.morphe.util.returnEarly
 import app.morphe.util.writersReaching
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -16,6 +23,7 @@ import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -50,6 +58,15 @@ internal const val REEL_NAME_HELPER = "hushfacebookReelNameBox"
 /** The helper the box adds to an open story's title components, putting the box on the style its name is laid out with. */
 internal const val STORY_TITLE_HELPER = "hushfacebookStoryTitleBox"
 
+/** The helper the box adds to each post header, putting the box on the column holding its name and the line under it (#490). */
+internal const val NAME_BLOCK_HELPER = "hushfacebookNameBlockBox"
+
+/** A group reel's author line, a component of its own whose static setup names it (588 `LX/0X81;`, #490). */
+internal const val GROUP_AUTHOR_COMPONENT = "FbShortsViewerVideoGroupAuthorKComponent"
+
+/** The helper a group reel's author line hands its names' column style through (#490). */
+internal const val GROUP_NAME_HELPER = "hushfacebookGroupNameBox"
+
 private const val LIST = "Ljava/util/List;"
 private const val STRING = "Ljava/lang/String;"
 private const val CHAR_SEQUENCE = "Ljava/lang/CharSequence;"
@@ -57,7 +74,18 @@ private const val OBJECT = "Ljava/lang/Object;"
 internal const val FOR_STORY_NAME = "$CAPTION_BACKDROP->forStoryName()$DRAWABLE"
 internal const val FOR_REEL_NAME = "$CAPTION_BACKDROP->forReelName()$DRAWABLE"
 internal const val REEL_AUTHOR = "$CAPTION_BACKDROP->reelAuthor($OBJECT)V"
-internal const val HEADER = "$CAPTION_BACKDROP->header($OBJECT)V"
+internal const val HEADER = "$CAPTION_BACKDROP->header($OBJECT$OBJECT)V"
+internal const val NAME_LINES = "$CAPTION_BACKDROP->nameLines(I)I"
+internal const val NAME_BLOCK = "$CAPTION_BACKDROP->nameBlock()V"
+internal const val FOR_NAME_BLOCK = "$CAPTION_BACKDROP->forNameBlock()$DRAWABLE"
+internal const val FOR_GROUP_NAME = "$CAPTION_BACKDROP->forGroupName()$DRAWABLE"
+private const val ARRAY_LIST = "Ljava/util/ArrayList;"
+
+/** One of the looks the post header can be drawn in, named in its look enum's static initializer (588 `LX/02ta;`). */
+internal const val ON_MEDIA = "ON_MEDIA"
+
+/** The trace a feed post's header builds its name under when tracing is on (588 `LX/02uV;->A04`). */
+internal const val FEED_TITLE_TRACE = "render_title_text_builder"
 
 /**
  * Instruction [index] of [method] leaves an object in v[register]; the hook goes right after it. For an
@@ -82,15 +110,46 @@ internal class TrayNames(val text: FieldReference, val places: List<Place>)
  */
 internal class ReelNames(val props: String, val marks: List<Place>, val entries: List<Pair<Method, Int>>, val names: List<Place>)
 
+/**
+ * A feed post's name (#533). Feed posts draw their header through a header class of their own (588
+ * `LX/02uV;`, FDSPostHeader), not the one a reel's author line makes ([findReelNames]). Its static
+ * [build] (588 `A04`) takes the header's props in parameter [props] and the header in [host] (p
+ * numbered), and the header keeps how it's drawn in [look]. [names] are where a name's text builder
+ * gets its text and [lines] where the name's line count is read, in [build] and in the lambda [build]
+ * hands its trace when tracing is on (588 `LX/03Gn;->invoke`).
+ */
+internal class FeedNames(
+    val build: Method,
+    val props: Int,
+    val host: Int,
+    val look: FieldReference,
+    val names: List<Place>,
+    val lines: List<Place>,
+)
+
+/**
+ * A post header's name and the line under it (the date, "AI content", a song), which Facebook builds into
+ * one column (#490): [list] is the constructor call of the list that column gets, with the list's
+ * register, and [column] the column's constructor call, with its style's register.
+ */
+internal class NameBlock(val list: Place, val column: Place) {
+    override fun toString() = "$column, list $list"
+
+    /** The kind of column Facebook builds the name and the line under it into (588 `LX/02gk;`). */
+    val columnType: String
+        get() = ((column.method.implementation!!.instructions.elementAt(column.index) as ReferenceInstruction)
+            .reference as MethodReference).definingClass
+}
+
 private fun isVirtualCall(instruction: Instruction) =
     instruction.opcode == Opcode.INVOKE_VIRTUAL || instruction.opcode == Opcode.INVOKE_VIRTUAL_RANGE
 
-private fun isConstructorCall(instruction: Instruction) =
+internal fun isConstructorCall(instruction: Instruction) =
     (instruction.opcode == Opcode.INVOKE_DIRECT || instruction.opcode == Opcode.INVOKE_DIRECT_RANGE) &&
         ((instruction as ReferenceInstruction).reference as MethodReference).name == "<init>"
 
 /** The register [instruction] hands its call in [position] (0 is the receiver of a virtual call), or null. */
-private fun argument(instruction: Instruction, position: Int): Int? = when (instruction) {
+internal fun argument(instruction: Instruction, position: Int): Int? = when (instruction) {
     is RegisterRangeInstruction -> (instruction.startRegister + position).takeIf { position < instruction.registerCount }
     is FiveRegisterInstruction -> listOf(instruction.registerC, instruction.registerD, instruction.registerE,
         instruction.registerF, instruction.registerG).take(instruction.registerCount).getOrNull(position)
@@ -118,13 +177,21 @@ private fun textPuts(method: Method, text: FieldReference): List<Place> {
  * [TRAY_TITLE_KEY] (587 `LX/03CI;->render`). Each name's text builder gets the test key
  * [TRAY_NAME_KEY] through a one-string setter (587 `LX/0HCx;->A1t`), after the builder's text went into
  * its one text field (587 `LX/034v;->A0A`) since the builder was made.
+ *
+ * 588's store-less build splits the row's render (`LX/03tw;->render`) into helpers of its class: one
+ * holds [TRAY_TITLE_KEY] (`A0A`) and the one making the names (`A08`) asks a string table for
+ * [TRAY_NAME_KEY] (`LX/07ho;->A00`), so that one is the row ([splitTrays]) and the key it hands over
+ * is the table's answer.
  */
 internal fun BytecodePatchContext.findTrayNames(): TrayNames {
-    val trays = methodsWithString(TRAY_NAME_KEY).filter { loadsString(it, TRAY_TITLE_KEY) }
+    val trays = methodsWithString(TRAY_NAME_KEY).filter { loadsString(it, TRAY_TITLE_KEY) }.ifEmpty { splitTrays() }
     val tray = trays.singleOrNull()
         ?: refuse("expected one method drawing the stories row (\"$TRAY_NAME_KEY\", \"$TRAY_TITLE_KEY\"), found ${trays.size}")
     val where = "${tray.definingClass}->${tray.name}"
     val code = tray.implementation!!.instructions.toList()
+    val resolve: (MethodReference) -> Method? = { call -> classDefByOrNull(call.definingClass)?.let { resolveStatic(it, call) } }
+    fun namesKey(index: Int) = loads(code[index], TRAY_NAME_KEY) ||
+        (code[index].opcode == Opcode.MOVE_RESULT_OBJECT && tableStringAt(code, index - 1, resolve) == TRAY_NAME_KEY)
     val keys = code.indices.filter { index ->
         val instruction = code[index]
         val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
@@ -133,7 +200,7 @@ internal fun BytecodePatchContext.findTrayNames(): TrayNames {
         ) return@filter false
         val key = argument(instruction, 1) ?: return@filter false
         val writers = tray.writersReaching(index, key)
-        writers.isNotEmpty() && writers.all { it >= 0 && loads(code[it], TRAY_NAME_KEY) }
+        writers.isNotEmpty() && writers.all { it >= 0 && namesKey(it) }
     }
     if (keys.isEmpty()) refuse("$where never hands \"$TRAY_NAME_KEY\" to a text builder")
     val places = keys.map { Place(tray, it, firstArgument(code[it])!!) }
@@ -149,6 +216,29 @@ internal fun BytecodePatchContext.findTrayNames(): TrayNames {
     }.distinctBy { it.toString() }
     val text = texts.singleOrNull() ?: refuse("expected the stories row's names in one kind of text builder, found ${texts.size}")
     return TrayNames(text, places)
+}
+
+/**
+ * The stories row when its render is split into helpers ([findTrayNames]): the methods asking a string
+ * table for [TRAY_NAME_KEY] in a class that holds [TRAY_TITLE_KEY] in another method, where one method
+ * of the class calls both.
+ */
+private fun BytecodePatchContext.splitTrays(): List<Method> {
+    val titles = methodsWithString(TRAY_TITLE_KEY)
+    val hosts = titles.map { it.definingClass }.toSet()
+    if (hosts.isEmpty()) return emptyList()
+    val names = methodsNaming(TRAY_NAME_KEY) { it.definingClass in hosts && !isStringTable(it) }
+        .filterNot { loadsString(it, TRAY_NAME_KEY) }.distinctBy { "${it.definingClass}->${it.name}${it.parameterTypes}" }
+    fun Method.calls(callee: Method) = implementation?.instructions?.any { instruction ->
+        ((instruction as? ReferenceInstruction)?.reference as? MethodReference)?.let {
+            it.definingClass == callee.definingClass && it.name == callee.name &&
+                it.parameterTypes.map(CharSequence::toString) == callee.parameterTypes.map(CharSequence::toString)
+        } == true
+    } == true
+    return names.filter { name ->
+        val title = titles.filter { it.definingClass == name.definingClass }
+        classDefBy(name.definingClass).methods.any { render -> render.calls(name) && title.any { render.calls(it) } }
+    }
 }
 
 /**
@@ -203,7 +293,8 @@ internal fun BytecodePatchContext.findOpenStoryNames(text: FieldReference): List
     val headers = methodsWithString(STORY_TITLE_COMPONENT)
     val makers = headers.filter { loadsString(it, STORY_TITLE_SPEC) }
     if (makers.isEmpty()) refuse("no method makes an open story's title (\"$STORY_TITLE_COMPONENT\", \"$STORY_TITLE_SPEC\")")
-    val made = makers.flatMap(::madeBy).toSet()
+    // 588's Android 9 build makes the text builder itself there too, whose own setter puts its text.
+    val made = makers.flatMap(::madeBy).toSet() - text.definingClass
     val titles = made.filter { type -> classDefByOrNull(type)?.methods?.any { textPuts(it, text).isNotEmpty() } == true }
     val title = titles.singleOrNull() ?: refuse("expected one open story title component naming its text, found ${titles.size}")
     val style = findBoxStyle(text.definingClass).background.substringAfterLast(')')
@@ -239,7 +330,9 @@ internal fun BytecodePatchContext.findOpenStoryNames(text: FieldReference): List
  * name.
  */
 internal fun BytecodePatchContext.findReelNames(text: FieldReference): ReelNames {
+    // 588's Android 9 build asks a string table for the header's name in its constructor (`LX/09GG;`).
     val headers = methodsWithString(POST_HEADER_COMPONENT).filter { it.name == "<init>" }.map { it.definingClass }.toSet()
+        .ifEmpty { methodsNaming(POST_HEADER_COMPONENT) { it.name == "<init>" }.map { it.definingClass }.toSet() }
     val header = headers.singleOrNull() ?: refuse("expected one post header (\"$POST_HEADER_COMPONENT\"), found ${headers.size}")
     val authors = methodsWithString(REEL_AUTHOR_COMPONENT)
     val author = authors.singleOrNull()
@@ -268,6 +361,205 @@ internal fun BytecodePatchContext.findReelNames(text: FieldReference): ReelNames
     if (entries.isEmpty()) refuse("no method of $header names its text from its $props props")
     val names = entries.map { (method, _) -> textPuts(method, text).minBy { it.index } }
     return ReelNames(props, marks, entries, names)
+}
+
+/**
+ * Where each of the header's name methods reads how many lines the name may take (#533): the one int
+ * its props carry (588 `LX/03GS;->A00:I`). 588's `LX/09BS;->A0B` reads it for a name alone and, when
+ * it's more than one line and there's text to follow the name, hands over to `A0D`, which reads it
+ * again for the name and that text together. Each [Place] is the read, with the register it lands in.
+ */
+internal fun findNameLines(reel: ReelNames): List<Place> = reel.entries.map { (method, _) -> lineRead(method, reel.props) }
+
+/** Where [method] reads the line count of its [props] props, with the register it lands in. */
+private fun lineRead(method: Method, props: String): Place {
+    val code = method.implementation!!.instructions.toList()
+    val reads = code.indices.filter { index ->
+        code[index].opcode == Opcode.IGET &&
+            ((code[index] as ReferenceInstruction).reference as FieldReference).let { it.definingClass == props && it.type == "I" }
+    }
+    val at = reads.singleOrNull()
+        ?: refuse("expected ${method.definingClass}->${method.name} to read its $props props' line count once, found ${reads.size}")
+    return Place(method, at, (code[at] as TwoRegisterInstruction).registerA)
+}
+
+/**
+ * The post header's field holding how it's drawn (#533): an enum whose constants include [ON_MEDIA],
+ * the look of a header drawn over a feed post's photo or video (588 `LX/09BS;->A02:LX/02ta;`).
+ */
+internal fun BytecodePatchContext.findHeaderLook(reel: ReelNames): FieldReference =
+    lookOf(reel.names.map { it.method.definingClass }.toSet().single())
+
+/** [header]'s field holding how it's drawn ([findHeaderLook]). */
+private fun BytecodePatchContext.lookOf(header: String): FieldReference {
+    val enums = classDefByOrNull(header)!!.instanceFields.filter { classDefByOrNull(it.type)?.superclass == "Ljava/lang/Enum;" }
+    val looks = enums.takeIf { it.size == 1 } ?: enums.filter { field ->
+        classDefByOrNull(field.type)!!.methods.any { it.name == "<clinit>" && loadsAny(it, ON_MEDIA) }
+    }
+    return looks.singleOrNull() ?: refuse("expected $header to keep one look naming \"$ON_MEDIA\", found ${looks.size}")
+}
+
+/**
+ * Finds a feed post's name ([FeedNames]). The one method loading [FEED_TITLE_TRACE] builds it (588
+ * `LX/02uV;->A04`, a588a9 `LX/02vR;->A04`): static, handed its own class's header and the [reel]
+ * header's props. It puts the name into a text builder's [text] field itself, and when tracing is on it
+ * hands the same build to a lambda it makes (588 `LX/03Gn;`, case 1 of its `invoke`), which gives the
+ * builder its name through a one-text setter (588 `LX/02tw;->A1s`). Each reads the props' line count
+ * once (588 `LX/03GS;->A00:I`).
+ */
+internal fun BytecodePatchContext.findFeedNames(text: FieldReference, reel: ReelNames): FeedNames {
+    val builds = methodsWithString(FEED_TITLE_TRACE)
+    val build = builds.singleOrNull()
+        ?: refuse("expected one method building a feed post's name (\"$FEED_TITLE_TRACE\"), found ${builds.size}")
+    val where = "${build.definingClass}->${build.name}"
+    val header = build.definingClass
+    val types = build.parameterTypes.map { it.toString() }
+    if (!AccessFlags.STATIC.isSet(build.accessFlags) || types.count { it == reel.props } != 1 || types.count { it == header } != 1) {
+        refuse("expected $where to be static and take one $header and one ${reel.props}")
+    }
+    // A static method's first parameter is p0; a long or a double takes two registers.
+    fun parameter(type: String) = types.take(types.indexOf(type)).sumOf { if (it == "J" || it == "D") 2 else 1 }
+    val puts = textPuts(build, text)
+    if (puts.isEmpty()) refuse("$where never puts a name into a text builder")
+
+    val setters = (classDefByOrNull(text.definingClass)?.methods ?: emptyList()).filter { method ->
+        method.returnType == "V" && method.parameterTypes.map { it.toString() } == listOf(CHAR_SEQUENCE) &&
+            textPuts(method, text).isNotEmpty()
+    }.map { it.name }.toSet()
+    fun setterCalls(method: Method): List<Place> {
+        val code = method.implementation?.instructions?.toList() ?: return emptyList()
+        return code.indices.filter { index ->
+            val call = (code[index] as? ReferenceInstruction)?.reference as? MethodReference
+            isVirtualCall(code[index]) && call != null && call.definingClass == text.definingClass && call.name in setters &&
+                call.returnType == "V" && call.parameterTypes.map { it.toString() } == listOf(CHAR_SEQUENCE)
+        }.map { Place(method, it, argument(code[it], 0)!!) }
+    }
+    val traced = madeBy(build).distinct().mapNotNull { classDefByOrNull(it) }.flatMap { it.methods }
+        .filter { it.name == "invoke" && setterCalls(it).isNotEmpty() }
+    val lambda = traced.singleOrNull() ?: refuse("expected $where to trace one lambda naming a post, found ${traced.size}")
+
+    return FeedNames(
+        build,
+        parameter(reel.props),
+        parameter(header),
+        lookOf(header),
+        puts + setterCalls(lambda),
+        listOf(lineRead(build, reel.props), lineRead(lambda, reel.props)),
+    )
+}
+
+private fun loadsAny(method: Method, string: String) = method.implementation?.instructions?.any { loads(it, string) } == true
+
+/** Whether [instruction] calls one of [methods]. */
+private fun callsOneOf(instruction: Instruction, methods: Collection<Method>): Boolean {
+    val call = (instruction as? ReferenceInstruction)?.reference as? MethodReference ?: return false
+    return methods.any { descriptor(it) == "${call.definingClass}->${call.name}(${call.parameterTypes.joinToString("")})${call.returnType}" }
+}
+
+/**
+ * Finds where each post header builds its name and the line under it into one column (#490), the
+ * column's list made empty before the name is built. The feed header's one other method calling
+ * [FeedNames.build] (588 `LX/02uV;->A05`) makes one container from a style and a list, with the name
+ * built in between: that's the column (588 `LX/02gk;`). The reel header's method calling one of its name
+ * methods from outside them (588 `LX/09BS;->render`) makes one container of the same type, also after
+ * building a name into its list. A column a branch jumps straight into, or whose style is read again
+ * after it's made, isn't taken: the hook right before it would be skipped, or its box would land twice.
+ */
+internal fun BytecodePatchContext.findNameBlocks(reel: ReelNames, feed: FeedNames, styleType: String): List<NameBlock> {
+    val feedHost = feed.build.definingClass
+    val feedCallers = classDefByOrNull(feedHost)!!.methods.filter { method ->
+        descriptor(method) != descriptor(feed.build) && method.implementation?.instructions?.any { callsOneOf(it, listOf(feed.build)) } == true
+    }
+    val feedBlock = feedCallers.singleOrNull()
+        ?: refuse("expected one other method of $feedHost to build a post's name, found ${feedCallers.size}")
+    val feedColumn = nameBlockIn(feedBlock, styleType, null, listOf(feed.build))
+
+    val reelHost = reel.names.map { it.method.definingClass }.toSet().single()
+    val entries = reel.entries.map { it.first }
+    val reelCallers = classDefByOrNull(reelHost)!!.methods.filter { method ->
+        entries.none { descriptor(it) == descriptor(method) } &&
+            method.implementation?.instructions?.any { callsOneOf(it, entries) } == true
+    }
+    val reelBlock = reelCallers.singleOrNull()
+        ?: refuse("expected one method of $reelHost to build its name from outside its name methods, found ${reelCallers.size}")
+    return listOf(nameBlockIn(reelBlock, styleType, feedColumn.columnType, entries), feedColumn)
+}
+
+/**
+ * Finds the column a group reel's author line puts the group's name and the line under it in (#490). A
+ * group reel draws that line with a component of its own, the one whose static setup names
+ * [GROUP_AUTHOR_COMPONENT] (588 `LX/0X81;`), and no post header, so the reel name hooks never see it. Its
+ * render makes the picture's column of [columnType] first and the names' column last (588 `LX/02gk;` at
+ * 642, style v97, its list holding the group's name and the row under it). A column a branch jumps
+ * straight into, or whose style is read again after it's made, isn't taken.
+ */
+internal fun BytecodePatchContext.findGroupNameBlock(columnType: String, styleType: String): Place {
+    val owners = methodsNaming(GROUP_AUTHOR_COMPONENT) { it.name == "<clinit>" }.map { it.definingClass }.toSet()
+    val owner = owners.singleOrNull()
+        ?: refuse("expected one group reel author line (\"$GROUP_AUTHOR_COMPONENT\"), found ${owners.size}")
+    val renders = classDefByOrNull(owner)!!.methods.filter { it.name == "render" && it.implementation != null }
+    val render = renders.singleOrNull() ?: refuse("expected $owner to render once, found ${renders.size}")
+    val where = "$owner->render"
+    val code = render.implementation!!.instructions.toList()
+    val columns = code.indices.filter { at ->
+        isConstructorCall(code[at]) && containerStyle(code[at], styleType) != null &&
+            ((code[at] as ReferenceInstruction).reference as MethodReference).definingClass == columnType
+    }
+    if (columns.size < 2) refuse("expected $where to make its picture's column and its names', found ${columns.size} $columnType")
+    val at = columns.last()
+    val style = containerStyle(code[at], styleType)!!
+    val flow = ControlFlow.of(render)
+    if (flow.normal.withIndex().any { (from, to) -> at in to && from != at - 1 }) refuse("a branch in $where jumps straight to its names' column")
+    if (render.readsAfter(at, style).isNotEmpty()) refuse("$where reads its names' column style again after the column")
+    return Place(render, at, style)
+}
+
+/**
+ * The one column [method] makes from a [styleType] style and a list (of [type], when given), with a call to
+ * one of [names] between making the list and making the column.
+ */
+private fun nameBlockIn(method: Method, styleType: String, type: String?, names: List<Method>): NameBlock {
+    val where = "${method.definingClass}->${method.name}"
+    val code = method.implementation!!.instructions.toList()
+    val columns = code.indices.filter { at ->
+        isConstructorCall(code[at]) && containerStyle(code[at], styleType) != null &&
+            (type == null || ((code[at] as ReferenceInstruction).reference as MethodReference).definingClass == type)
+    }
+    val at = columns.singleOrNull() ?: refuse("expected $where to make one column for its name, found ${columns.size}")
+    val call = (code[at] as ReferenceInstruction).reference as MethodReference
+    val style = containerStyle(code[at], styleType)!!
+    val listArgument = argument(code[at], 1 + call.parameterTypes.map { it.toString() }.indexOf(LIST))
+        ?: refuse("$where hands its column no list")
+
+    // Back from the column to the list it was handed, through the moves on the way.
+    var index = at
+    var register = listArgument
+    var made: Int? = null
+    while (made == null) {
+        val writer = method.writersReaching(index, register).singleOrNull()?.takeIf { it >= 0 }
+            ?: refuse("expected one list to reach $where's column")
+        val instruction = code[writer]
+        when {
+            instruction.opcode == Opcode.NEW_INSTANCE && ((instruction as ReferenceInstruction).reference as TypeReference).type == ARRAY_LIST ->
+                made = writer
+            instruction.opcode in setOf(Opcode.MOVE_OBJECT, Opcode.MOVE_OBJECT_FROM16, Opcode.MOVE_OBJECT_16) -> {
+                index = writer
+                register = (instruction as TwoRegisterInstruction).registerB
+            }
+            else -> refuse("$where's column takes a list it didn't make")
+        }
+    }
+    val list = (made + 1 until at).firstOrNull { index ->
+        isConstructorCall(code[index]) && argument(code[index], 0) == register &&
+            ((code[index] as ReferenceInstruction).reference as MethodReference).definingClass == ARRAY_LIST
+    } ?: refuse("$where makes its column's list without its constructor")
+    if ((list + 1 until at).none { callsOneOf(code[it], names) }) refuse("$where builds no name between its list and its column")
+
+    val flow = ControlFlow.of(method)
+    if (flow.normal.withIndex().any { (from, to) -> at in to && from != at - 1 }) refuse("a branch in $where jumps straight to its column")
+    if (flow.normal.withIndex().any { (from, to) -> list + 1 in to && from != list }) refuse("a branch in $where skips its list's start")
+    if (method.readsAfter(at, style).isNotEmpty()) refuse("$where reads its column's style again after the column")
+    return NameBlock(Place(method, list, register), Place(method, at, style))
 }
 
 /**
@@ -346,10 +638,17 @@ private fun BytecodePatchContext.addStyleHelper(host: String, name: String, styl
 }
 
 /** Adds [code] after each of [places], the last of a method first so the earlier indices still hold. */
-private fun BytecodePatchContext.addAfter(places: List<Place>, code: (Place) -> String) {
-    places.groupBy { it.method }.forEach { (method, at) ->
+private fun BytecodePatchContext.addAfter(places: List<Place>, code: (Place) -> String) = addAfter(places.map { it to code(it) })
+
+/**
+ * Adds each hook's code right after its place, the last of a method first so the earlier indices still
+ * hold. A way that jumps to the instruction after a place skips its hook, which only takes what the
+ * place itself left.
+ */
+private fun BytecodePatchContext.addAfter(hooks: List<Pair<Place, String>>) {
+    hooks.groupBy { it.first.method }.forEach { (method, at) ->
         val mutable = mutableClassDefBy(method.definingClass).findMutableMethodOf(method)
-        at.sortedByDescending { it.index }.forEach { mutable.addInstructions(it.index + 1, code(it)) }
+        at.sortedByDescending { it.first.index }.forEach { (place, code) -> mutable.addInstructions(place.index + 1, code) }
     }
 }
 
@@ -394,22 +693,149 @@ internal fun BytecodePatchContext.addStoryNameBoxes(text: FieldReference, tray: 
 
 /**
  * Boxes a reel's name (#490): its author component's header props are marked as they're made, the
- * header's name methods say whose props they build from as they start, and right after the name goes
- * into its text builder a helper on the header asks [CAPTION_BACKDROP] for a box.
+ * header's name methods say whose props they build from, and how the header is drawn ([look], from
+ * [findHeaderLook]), as they start, and right after the name goes into its text builder a helper on the
+ * header asks [CAPTION_BACKDROP] for a box: a reel's, or a feed video's drawn over the video (#533).
+ * Right after each of [lines] ([findNameLines]) the name's line count goes through the extension too.
  */
-internal fun BytecodePatchContext.addReelNameBoxes(text: FieldReference, reel: ReelNames) {
+internal fun BytecodePatchContext.addReelNameBoxes(
+    text: FieldReference,
+    reel: ReelNames,
+    lines: List<Place> = emptyList(),
+    look: FieldReference? = null,
+) {
     val builderType = text.definingClass
     val style = findBoxStyle(builderType)
     val host = reel.names.map { it.method.definingClass }.toSet().single()
     requireReachable(style, host)
-    val inBuild = classDefByOrNull(CAPTION_BACKDROP)?.methods?.any { it.name == "reelNamesInBuild" }
-    if (inBuild != true) refuse("the extension has no $CAPTION_BACKDROP->reelNamesInBuild()")
+    val extension = classDefByOrNull(CAPTION_BACKDROP)?.methods?.map { it.name }?.toSet().orEmpty()
+    listOf("reelNamesInBuild", "feedVideoNamesInBuild", "fullNamesInBuild").forEach { name ->
+        if (name !in extension) refuse("the extension has no $CAPTION_BACKDROP->$name()")
+    }
+    // The header's own registers at its start are free, nothing having written them yet; the props and
+    // the look go in the first two.
+    reel.entries.forEach { (method, _) ->
+        if (method.localRegisterCount() < 2) refuse("${method.definingClass}->${method.name} has no two registers of its own to name its props in")
+    }
     addBoxHelper(host, REEL_NAME_HELPER, builderType, style, FOR_REEL_NAME)
     addAfter(reel.marks) { "invoke-static/range { v${it.register} .. v${it.register} }, $REEL_AUTHOR" }
-    addAfter(reel.names) { call(REEL_NAME_HELPER, builderType, it.register, host) }
+    addAfter(
+        reel.names.map { it to call(REEL_NAME_HELPER, builderType, it.register, host) } +
+            lines.map { it to "invoke-static/range { v${it.register} .. v${it.register} }, $NAME_LINES\nmove-result v${it.register}" },
+    )
     reel.entries.forEach { (method, props) ->
-        mutableClassDefBy(method.definingClass).findMutableMethodOf(method)
-            .addInstructions(0, "invoke-static/range { p$props .. p$props }, $HEADER")
+        val readsLook = look != null && !AccessFlags.STATIC.isSet(method.accessFlags)
+        mutableClassDefBy(method.definingClass).findMutableMethodOf(method).addInstructions(
+            0,
+            """
+                move-object/from16 v0, p$props
+                ${if (readsLook) "move-object/from16 v1, p0\niget-object v1, v1, ${look!!.definingClass}->${look.name}:${look.type}" else "const/4 v1, 0x0"}
+                invoke-static { v0, v1 }, $HEADER
+            """,
+        )
     }
-    mutableClassDefBy(CAPTION_BACKDROP).methods.single { it.name == "reelNamesInBuild" }.returnEarly(true)
+    switchOn("reelNamesInBuild")
+    if (look != null) switchOn("feedVideoNamesInBuild")
+    if (lines.isNotEmpty()) switchOn("fullNamesInBuild")
+}
+
+/** Makes [CAPTION_BACKDROP]'s [name] answer true, once. */
+private fun BytecodePatchContext.switchOn(name: String) {
+    val method = mutableClassDefBy(CAPTION_BACKDROP).methods.single { it.name == name }
+    val code = method.implementation!!.instructions.toList()
+    val on = code.size > 1 && (code[0] as? NarrowLiteralInstruction)?.narrowLiteral == 1 && code[1].opcode == Opcode.RETURN
+    if (!on) method.returnEarly(true)
+}
+
+/**
+ * Boxes a feed post's name and lets it take more lines (#533), the way [addReelNameBoxes] does a reel's:
+ * the feed header's [FeedNames.build] says whose props it builds from and how the header is drawn as it
+ * starts (a missing header standing in for no look), right after each name goes into its text builder a
+ * helper on the header asks [CAPTION_BACKDROP] for a box (a feed video's, drawn over the video), and
+ * right after each line count is read it goes through the extension. The traced lambda runs inside
+ * [FeedNames.build], after that start.
+ */
+internal fun BytecodePatchContext.addFeedNameBoxes(text: FieldReference, feed: FeedNames) {
+    val builderType = text.definingClass
+    val style = findBoxStyle(builderType)
+    val host = feed.build.definingClass
+    requireReachable(style, host)
+    val extension = classDefByOrNull(CAPTION_BACKDROP)?.methods?.map { it.name }?.toSet().orEmpty()
+    listOf("feedVideoNamesInBuild", "fullNamesInBuild").forEach { name ->
+        if (name !in extension) refuse("the extension has no $CAPTION_BACKDROP->$name()")
+    }
+    // As in the reel header, the build's own first two registers are free at its start.
+    if (feed.build.localRegisterCount() < 2) refuse("$host->${feed.build.name} has no two registers of its own to name its props in")
+    addBoxHelper(host, REEL_NAME_HELPER, builderType, style, FOR_REEL_NAME)
+    addAfter(
+        feed.names.map { it to call(REEL_NAME_HELPER, builderType, it.register, host) } +
+            feed.lines.map { it to "invoke-static/range { v${it.register} .. v${it.register} }, $NAME_LINES\nmove-result v${it.register}" },
+    )
+    mutableClassDefBy(host).findMutableMethodOf(feed.build).addInstructions(
+        0,
+        """
+            move-object/from16 v0, p${feed.props}
+            move-object/from16 v1, p${feed.host}
+            if-eqz v1, :named
+            iget-object v1, v1, ${feed.look.definingClass}->${feed.look.name}:${feed.look.type}
+            :named
+            invoke-static { v0, v1 }, $HEADER
+        """,
+    )
+    switchOn("feedVideoNamesInBuild")
+    switchOn("fullNamesInBuild")
+}
+
+/**
+ * Boxes a post header's name and the line under it as one (#490), for [blocks] from [findNameBlocks]:
+ * right after the header makes the list for the column holding them, the extension hears a column has
+ * started, so the name built next leaves its box to it, and right before the column is made a helper on
+ * the header puts the box on the column's style. The name hooks of [addReelNameBoxes] and
+ * [addFeedNameBoxes] tell the extension whose name it is, so the box follows the same two switches.
+ */
+internal fun BytecodePatchContext.addNameBlockBoxes(text: FieldReference, blocks: List<NameBlock>) {
+    val style = findBoxStyle(text.definingClass)
+    val styleType = style.background.substringAfterLast(')')
+    val extension = classDefByOrNull(CAPTION_BACKDROP)?.methods?.map { it.name }?.toSet().orEmpty()
+    listOf("nameBlock", "forNameBlock").forEach { name ->
+        if (name !in extension) refuse("the extension has no $CAPTION_BACKDROP->$name()")
+    }
+    blocks.map { it.column.method.definingClass }.toSet().forEach { host ->
+        requireReachable(style, host)
+        addStyleHelper(host, NAME_BLOCK_HELPER, style, FOR_NAME_BLOCK)
+    }
+    blocks.forEach { block ->
+        val host = block.column.method.definingClass
+        val register = block.column.register
+        val method = mutableClassDefBy(host).findMutableMethodOf(block.column.method)
+        // The column comes after its list, so it's hooked first and the list's index still holds.
+        method.addInstructions(
+            block.column.index,
+            """
+                invoke-static/range { v$register .. v$register }, $host->$NAME_BLOCK_HELPER($styleType)$styleType
+                move-result-object v$register
+            """,
+        )
+        method.addInstructions(block.list.index + 1, "invoke-static { }, $NAME_BLOCK")
+    }
+}
+
+/**
+ * Boxes a group reel's name and the line under it as one (#490), for [block] from [findGroupNameBlock]:
+ * right before the author line makes that column, a helper on its class puts [FOR_GROUP_NAME]'s box on
+ * the column's style, so Dark box behind reel names covers group reels too.
+ */
+internal fun BytecodePatchContext.addGroupNameBox(text: FieldReference, block: Place) {
+    val style = findBoxStyle(text.definingClass)
+    val styleType = style.background.substringAfterLast(')')
+    if (classDefByOrNull(CAPTION_BACKDROP)?.methods?.any { it.name == "forGroupName" } != true) {
+        refuse("the extension has no $CAPTION_BACKDROP->forGroupName()")
+    }
+    val host = block.method.definingClass
+    requireReachable(style, host)
+    addStyleHelper(host, GROUP_NAME_HELPER, style, FOR_GROUP_NAME)
+    addBefore(listOf(block)) {
+        "invoke-static/range { v${it.register} .. v${it.register} }, $host->$GROUP_NAME_HELPER($styleType)$styleType\n" +
+            "move-result-object v${it.register}"
+    }
 }

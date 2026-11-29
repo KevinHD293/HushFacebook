@@ -4,8 +4,11 @@
  */
 package app.morphe.extension.facebook.reels;
 
+import android.os.SystemClock;
+
 import androidx.annotation.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -13,7 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
+import app.morphe.extension.facebook.download.PostDetails;
 import app.morphe.extension.facebook.feed.GenAiReelFilter;
 import app.morphe.extension.facebook.feed.PostLanguages;
 import app.morphe.extension.facebook.settings.FamilyNames;
@@ -51,6 +57,14 @@ import app.morphe.extension.shared.diagnostics.HookStatus;
  * remembered, so the viewer opens on something, and once {@link #EMPTIED_PAGES_LIMIT} pages in a row
  * have lost every reel, that viewer stops being filtered and a toast says so. A new viewer starts
  * filtering again.
+ *
+ * <p>The same pages fill the full-screen player a video tapped in the feed opens, or a reel opened
+ * from a link, a chat or Saved. The reel that player opened on is the first one through after
+ * {@link #playerOpening}, and it stays, so the player never loses the video it was opened for (#565).
+ * Facebook hands that reel on again in a new item a moment later, so it's known by its model's id
+ * (or the model itself) rather than by the item it came in: a reel tapped in search or on a Page
+ * came back in a new item, that one came off, and the player opened on another reel or on nothing
+ * (S22 2026-11-26).
  *
  * <p>Off, paused, before the settings are ready, or when anything fails, the page goes on as
  * Facebook sent it.
@@ -107,6 +121,31 @@ public final class FollowedReels {
         boolean showingAll;
     }
 
+    /**
+     * How long after a player opens the first reel to come through is taken as the one it opened
+     * on. Its page comes within a second or so of the tap (emulator 2026-11-24, #565).
+     */
+    static final long OPENING_WINDOW_MS = 10_000;
+    /** Counted on a page route for the reel a player opened on, kept without asking any rule. */
+    static final String OPENING_REEL = "reel a player opened on";
+
+    /** When a reels player last opened and no page has brought its first reel yet, or NONE. */
+    private static final AtomicLong OPENED_AT = new AtomicLong(Long.MIN_VALUE);
+    private static final long NONE = Long.MIN_VALUE;
+
+    /** How many of the reels players lately opened on are still known, by id and by model. */
+    static final int OPENED_REELS_KNOWN = 8;
+    /** The ids of the reels players lately opened on, newest last. Read and written under {@link #VIEWERS}. */
+    private static final ArrayDeque<String> OPENED_IDS = new ArrayDeque<>();
+    /** The models of those reels, for one whose id can't be read. Weak, and under {@link #VIEWERS}. */
+    private static final Set<Object> OPENED_MODELS = Collections.newSetFromMap(new WeakHashMap<>());
+    /** The reel model's id field, as Facebook's tree reads it. */
+    private static final int ID_FIELD = "id".hashCode();
+
+    /** Stands in for the uptime clock when a test sets it. */
+    @Nullable
+    static volatile LongSupplier clockForTests;
+
     /** The Reels controllers seen so far. Weak, so a closed viewer's goes with it. */
     private static final Map<Object, Viewer> VIEWERS = new WeakHashMap<>();
     /** The reels every route keeps: each viewer's first, and every reel of a viewer showing all. */
@@ -135,6 +174,105 @@ public final class FollowedReels {
      */
     public static Object followStatus(Object model, Object unused, boolean fresh) {
         return UNPATCHED;
+    }
+
+    /**
+     * Called as a reels player opens: a video or reel tapped in the feed, or one opened from a link,
+     * a chat or Saved. The first reel a page brings within {@link #OPENING_WINDOW_MS} is the one it
+     * opened on, and it stays whatever the rules say, as a viewer's first reel does. The switch is
+     * about the Reels tab, and a player that lost the video it was opened for showed another video
+     * in its place, or nothing (#565). Never throws.
+     */
+    static void playerOpening() {
+        try {
+            OPENED_AT.set(now());
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.REEL_DECLUTTER, "followed reels player opening", failure);
+        }
+    }
+
+    /** Whether a player opened within {@link #OPENING_WINDOW_MS} and no page has brought its reel yet. */
+    private static boolean playerOpenedLately() {
+        long opened = OPENED_AT.get();
+        return opened != NONE && now() - opened <= OPENING_WINDOW_MS;
+    }
+
+    /**
+     * Keeps [first], the first reel of a page, as the reel a player opened on, once per opening, and
+     * counts it on [route]. Nothing without a reel, so a page of cards leaves the opening waiting.
+     * The reel is also known by its model's id and its model from then on, so every item Facebook
+     * hands it on in stays too.
+     */
+    private static void keepOpeningReel(@Nullable Object first, String modelClassName, String route) {
+        if (first == null) return;
+        long opened = OPENED_AT.get();
+        if (opened == NONE || now() - opened > OPENING_WINDOW_MS || !OPENED_AT.compareAndSet(opened, NONE)) return;
+        Object model = modelOf(first, modelClassName);
+        String id = idOf(model);
+        synchronized (VIEWERS) {
+            KEPT.add(first);
+            if (model != null) OPENED_MODELS.add(model);
+            if (id != null) {
+                OPENED_IDS.remove(id);
+                OPENED_IDS.addLast(id);
+                while (OPENED_IDS.size() > OPENED_REELS_KNOWN) OPENED_IDS.removeFirst();
+            }
+        }
+        FeedFilterCounters.sawKind(route, OPENING_REEL);
+        final String by = id != null ? "its id" : model != null ? "its model" : "its item alone";
+        Logger.diagnosticDebug(DiagnosticCategory.FEED_AND_NAVIGATION, SOURCE,
+                () -> "kept the reel a player opened on, known by " + by);
+    }
+
+    /** Whether [item] holds a reel a player lately opened on, whatever item it came in. Never throws. */
+    private static boolean openedOn(@Nullable Object item, String modelClassName) {
+        if (item == null) return false;
+        synchronized (VIEWERS) {
+            if (OPENED_IDS.isEmpty() && OPENED_MODELS.isEmpty()) return false;
+        }
+        Object model = modelOf(item, modelClassName);
+        if (model == null) return false;
+        String id = idOf(model);
+        synchronized (VIEWERS) {
+            return OPENED_MODELS.contains(model) || (id != null && OPENED_IDS.contains(id));
+        }
+    }
+
+    /** [item]'s reel model, or null when it holds none or can't be read. Never throws. */
+    @Nullable
+    private static Object modelOf(@Nullable Object item, String modelClassName) {
+        try {
+            return GenAiReelFilter.reelModel(item, modelClassName);
+        } catch (Throwable unreadable) {
+            return null;
+        }
+    }
+
+    /** [model]'s id, when it's one of Facebook's live trees and has one, or null. Never throws. */
+    @Nullable
+    private static String idOf(@Nullable Object model) {
+        try {
+            if (model == null || !PostDetails.isLiveTree(model)) return null;
+            String id = PostDetails.string(model, ID_FIELD);
+            return id == null || id.isEmpty() ? null : id;
+        } catch (Throwable unreadable) {
+            return null;
+        }
+    }
+
+    /** The first item of [page] holding a reel model of [modelClassName]'s class, or null. */
+    @Nullable
+    private static Object firstReel(Collection<?> page, String modelClassName) {
+        ReelSections.Pick isReel = reels(modelClassName);
+        for (Object item : page) {
+            if (isReel.picks(item)) return item;
+        }
+        return null;
+    }
+
+    private static long now() {
+        LongSupplier clock = clockForTests;
+        return clock != null ? clock.getAsLong() : SystemClock.uptimeMillis();
     }
 
     /**
@@ -176,6 +314,7 @@ public final class FollowedReels {
             boolean countItems = PAGES_ROUTE.equals(route);
             Pass pass = Pass.start(modelClassName, statuses, readers, countItems);
             if (pass == null) return page;
+            if (playerOpenedLately()) keepOpeningReel(firstReel(page, modelClassName), modelClassName, route);
 
             ArrayList<Object> kept = new ArrayList<>(page.size());
             for (Object item : page) {
@@ -235,6 +374,9 @@ public final class FollowedReels {
             if (page == null || page.isEmpty()) return page;
             Pass pass = Pass.start(modelClassName, statuses, readers, true);
             if (pass == null) return page;
+            if (playerOpenedLately()) {
+                keepOpeningReel(ReelSections.firstItem(page, reels(modelClassName)), modelClassName, SECTIONS_ROUTE);
+            }
             Viewer viewer = viewer(controller);
             if (viewer != null && keepAllFor(viewer, page, modelClassName)) return page;
             if (viewer != null) keepFirstReel(viewer, page, modelClassName);
@@ -349,12 +491,16 @@ public final class FollowedReels {
         }
     }
 
-    /** Forgets every viewer, for a test that opens a new one. */
+    /** Forgets every viewer, any player opening and the stand-in clock, for a test that opens a new one. */
     static void forgetViewers() {
         synchronized (VIEWERS) {
             VIEWERS.clear();
             KEPT.clear();
+            OPENED_IDS.clear();
+            OPENED_MODELS.clear();
         }
+        OPENED_AT.set(NONE);
+        clockForTests = null;
     }
 
     /** The switch. Off, unreadable, or asked before the settings are ready, the page passes as it came. */
@@ -414,10 +560,10 @@ public final class FollowedReels {
          * Whether [item] comes off. The follow rule reads first, so a reel both it and a caption rule
          * would take is counted once, as not followed, and its caption is never read. The caption
          * rules go in the order News feed runs them: words, languages, then links. A reel a viewer
-         * keeps is never read.
+         * keeps, and a reel a player lately opened on in whatever item it comes, is never read.
          */
         boolean drops(Object item) {
-            if (kept(item)) return false;
+            if (kept(item) || openedOn(item, modelClassName)) return false;
             if (followedOnly && (countItems ? FollowedReels.drops(item, modelClassName, statuses)
                     : NOT_FOLLOWED.equals(kindOf(item, modelClassName, statuses)))) {
                 notFollowed++;

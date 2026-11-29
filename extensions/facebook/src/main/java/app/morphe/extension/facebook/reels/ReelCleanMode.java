@@ -4,11 +4,14 @@
  */
 package app.morphe.extension.facebook.reels;
 
+import android.view.View;
+
 import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
 
 import app.morphe.extension.facebook.settings.FamilyNames;
+import app.morphe.extension.facebook.settings.PatchFamily;
 import app.morphe.extension.facebook.settings.Settings;
 import app.morphe.extension.shared.L10n;
 import app.morphe.extension.shared.Logger;
@@ -63,12 +66,56 @@ public final class ReelCleanMode {
     }
 
     /** Whether the sidebar's Clean mode button (#391) is switched on, store or not. */
-    private static boolean buttonOn() {
+    static boolean buttonOn() {
         return Utils.settingsReady() && Settings.REEL_CLEAN_BUTTON.get();
+    }
+
+    /**
+     * Whether reels get the sidebar's Clean mode button, store or not: its own switch, or Always use
+     * Clean mode (#554), whose reels the person takes out go back in through it.
+     */
+    static boolean sidebarButtonOn() {
+        return buttonOn() || on();
+    }
+
+    /** Counted each time a reel taken out of Clean mode leaves the way back to the sidebar's button. */
+    static final String WAY_BACK_IN_SIDEBAR = "Reel taken out of Clean mode goes back through the sidebar button";
+
+    /**
+     * Whether this build's reel sidebar carries the Clean mode button: the reel Download patch builds
+     * it. Asked once, null until then. Package-private so a test can answer.
+     */
+    static volatile Boolean sidebarInBuild;
+
+    static boolean sidebarInBuild() {
+        Boolean known = sidebarInBuild;
+        if (known == null) sidebarInBuild = known = PatchFamily.REEL_DOWNLOAD.inBuild();
+        return known;
     }
 
     /** Counted each time the sidebar's Clean mode button puts the viewer in Clean mode. */
     static final String ENTERED_FROM_SIDEBAR = "Clean mode turned on from the sidebar button";
+
+    /**
+     * The person's choice from the sidebar's Clean mode button or Back to Clean mode (#606), held
+     * here instead of in Facebook's remembered flag, which skips the navigation bar step Facebook's
+     * own setter takes. Cleared when a reel leaves Clean mode. The reels that went black at 0:00
+     * after a choice weren't the flag: the way out's move and the lift above the tab bar each added
+     * their move again every frame ({@link app.morphe.extension.facebook.navigation.ViewLift}).
+     */
+    static volatile boolean chosen;
+
+    /** Logged when a reel leaving Clean mode ends the person's choice. */
+    static final String CHOICE_ENDED = "the sidebar's choice ended as a reel left Clean mode";
+
+    /**
+     * Puts the viewer in Clean mode for the person: tells the overlay through [store] and keeps the
+     * choice, so each reel that follows starts clean while the button's switch is on.
+     */
+    static void chooseClean(Object store) {
+        chosen = true;
+        switchStore(store, null, true);
+    }
 
     /**
      * Facebook's Clean mode store (#391), kept as it's made. Weakly, since Facebook's injector owns
@@ -82,25 +129,30 @@ public final class ReelCleanMode {
      */
     public static void keepStore(Object facebook) {
         try {
-            if (facebook != null) store = new WeakReference<>(facebook);
+            if (facebook == null) return;
+            Object was = keptStore();
+            store = new WeakReference<>(facebook);
+            Logger.printDebug(() -> "Reel Clean mode: store " + System.identityHashCode(facebook) + " kept"
+                    + (was == null ? "" : ", in place of " + System.identityHashCode(was)));
         } catch (Throwable failure) {
             Logger.printException(() -> "Reel Clean mode: could not keep the store", failure);
         }
     }
 
     @Nullable
-    private static Object keptStore() {
+    static Object keptStore() {
         WeakReference<Object> kept = store;
         return kept == null ? null : kept.get();
     }
 
     /**
-     * Whether a reel's sidebar gets the Clean mode button: its switch is on and the store it goes
-     * through was kept, which only a build with Clean up Reels does. Never throws.
+     * Whether a reel's sidebar gets the Clean mode button: its switch or Always use Clean mode is on
+     * ({@link #sidebarButtonOn}) and the store it goes through was kept, which only a build with
+     * Clean up Reels does. Never throws.
      */
     public static boolean cleanButton() {
         try {
-            return buttonOn() && keptStore() != null;
+            return sidebarButtonOn() && keptStore() != null;
         } catch (Throwable failure) {
             return false;
         }
@@ -116,22 +168,25 @@ public final class ReelCleanMode {
     }
 
     /**
-     * The sidebar button's tap. It sets the store's remembered choice the way Facebook's own menu
-     * item does for accounts with sticky Clean mode, and the store tells the overlay, which hides the
-     * sidebar. The choice then holds for each reel that follows, until Facebook's Clean mode button
-     * over a clean reel turns it off through {@link #stickyClean}. Never throws.
+     * The sidebar button's tap. The store tells the overlay, which hides the sidebar, and the choice
+     * is kept here ({@link #chooseClean}). It then holds for each reel that follows, until Facebook's
+     * Clean mode button over a clean reel turns it off through {@link #stickyClean}. Where [button],
+     * the view tapped, sat is where Facebook's way back out goes ({@link CleanExitSpot}). Never
+     * throws.
      */
-    public static void enterClean() {
+    public static void enterClean(@Nullable View button) {
         try {
             HookStatus.invoked(FAMILY);
             Object kept = keptStore();
-            if (kept == null || !buttonOn()) {
+            if (kept == null || !sidebarButtonOn()) {
                 Logger.printInfo(() -> "Reel Clean mode: no store to switch from the sidebar button");
                 return;
             }
-            switchStore(kept, null, true);
+            chooseClean(kept);
+            Logger.printDebug(() -> "Reel Clean mode: chosen from the sidebar button through store " + System.identityHashCode(kept));
             HookStatus.bound(FAMILY, "Clean mode sidebar button");
             HookStatus.counted(FAMILY, ENTERED_FROM_SIDEBAR);
+            CleanExitSpot.tapped(button);
         } catch (Throwable failure) {
             HookStatus.threw(FAMILY, "Clean mode sidebar button", failure);
             Logger.printException(() -> "Reel Clean mode: the sidebar button could not turn it on", failure);
@@ -141,29 +196,50 @@ public final class ReelCleanMode {
     /**
      * Filled by the patch: calls the store's copy of its setter with [clean]. The copy skips the
      * setter's checks of the reel and the account, takes Facebook's own source of a Clean mode tap,
-     * and goes straight to setting the choice and telling the overlay. [spare] only lends the patch
-     * a register for the source and the player the copy doesn't read.
+     * and goes straight to telling the overlay, leaving Facebook's remembered flag alone (#606).
+     * [spare] only lends the patch a register for the source and the player the copy doesn't read.
      */
     public static void switchStore(Object store, @Nullable Object spare, boolean clean) { }
 
     /**
      * Injection point, right after a part of the Reels viewer reads Facebook's remembered Clean
-     * mode flag as it's made. True starts that part clean. Never throws.
+     * mode flag as it's made. True starts that part clean: always with the switch on, and after the
+     * person chose Clean mode from the sidebar's button while that button's switch is on. Never
+     * throws.
      *
      * @param facebook what Facebook's flag answered.
      */
     public static boolean startClean(boolean facebook) {
         try {
             HookStatus.invoked(FAMILY);
-            if (facebook || !Utils.settingsReady() || !Settings.REEL_CLEAN_MODE.get()) return facebook;
+            if (facebook || !Utils.settingsReady()) return facebook;
+            if (!Settings.REEL_CLEAN_MODE.get() && !(chosen && buttonOn())) return facebook;
             HookStatus.bound(FAMILY, "reel Clean mode");
             HookStatus.counted(FAMILY, STARTED_CLEAN);
+            if (!Settings.REEL_CLEAN_MODE.get() && startLines < START_LINES) {
+                startLines++;
+                // Which of the viewer's parts the sidebar's choice starts clean (#606, black reels after
+                // a choice on the Reels tab's first reel): Facebook's frame that read the flag.
+                Logger.printDebug(() -> "Reel Clean mode: the sidebar's choice starts " + reader() + " clean");
+            }
             return true;
         } catch (Throwable failure) {
             HookStatus.threw(FAMILY, "reel Clean mode", failure);
             Logger.printException(() -> "Reel Clean mode: could not read its switch", failure);
             return facebook;
         }
+    }
+
+    /** How many {@link #startClean} lines a run writes for the sidebar's choice, with Debug logging on. */
+    static final int START_LINES = 60;
+    private static int startLines;
+
+    /** The first frame on this thread's stack outside the extension, the Facebook method asking. */
+    private static String reader() {
+        for (StackTraceElement frame : new Throwable().getStackTrace()) {
+            if (!frame.getClassName().startsWith("app.morphe.")) return frame.getClassName() + "." + frame.getMethodName();
+        }
+        return "an unknown part";
     }
 
     /**
@@ -202,15 +278,24 @@ public final class ReelCleanMode {
 
     /**
      * Injection point, the overlay's state update as it hears Clean mode switch, holding the new
-     * value as its only element. While the switch is on, a no becomes {@link #LEFT_CLEAN}. The same
-     * array comes back. Never throws.
+     * value as its only element. While the switch is on, a no becomes {@link #LEFT_CLEAN}. A no also
+     * ends the person's choice from the sidebar ({@link #chosen}). Back to Clean mode hears either
+     * answer ({@link ReelCleanReturn#heard}, #519). The same array comes back. Never throws.
      *
      * @param state Facebook's state update.
      */
     public static Object[] markLeftClean(Object[] state) {
         try {
-            if (state != null && state.length == 1 && Boolean.FALSE.equals(state[0]) && on()) {
-                state[0] = LEFT_CLEAN;
+            if (state != null && state.length == 1 && state[0] instanceof Boolean) {
+                boolean clean = (Boolean) state[0];
+                Logger.printDebug(() -> "Reel Clean mode: the overlay heard " + (clean ? "clean" : "not clean")
+                        + (chosen ? ", the sidebar's choice held" : ""));
+                if (!clean && chosen) {
+                    chosen = false;
+                    Logger.printInfo(() -> "Reel Clean mode: " + CHOICE_ENDED);
+                }
+                if (!clean && on()) state[0] = LEFT_CLEAN;
+                ReelCleanReturn.heard(clean);
             }
         } catch (Throwable failure) {
             Logger.printException(() -> "Reel Clean mode: could not mark a reel leaving it", failure);
@@ -224,6 +309,10 @@ public final class ReelCleanMode {
      * still clean here, so the button stays. Its label comes from Facebook's own read of the same
      * value, so it offers to turn Clean mode back on. Never throws.
      *
+     * <p>Not when this build's sidebar carries the Clean mode button (#554): that button is the way
+     * back in, and Facebook's, which has no row of its own out of Clean mode, could only be laid over
+     * the sidebar's last buttons, More options and the one above it, and took their taps.
+     *
      * @param facebook the overlay's value.
      */
     @SuppressWarnings("NumberEquality")
@@ -231,6 +320,10 @@ public final class ReelCleanMode {
         KEPT_BUTTON.remove();
         try {
             if (facebook != LEFT_CLEAN || !on()) return facebook;
+            if (keptStore() != null && sidebarInBuild()) {
+                HookStatus.counted(FAMILY, WAY_BACK_IN_SIDEBAR);
+                return facebook;
+            }
             KEPT_BUTTON.set(Boolean.TRUE);
             return Boolean.TRUE;
         } catch (Throwable failure) {

@@ -28,9 +28,11 @@ import java.util.List;
 import java.util.Set;
 
 import app.morphe.extension.facebook.chats.MessengerHandoff;
+import app.morphe.extension.facebook.chats.ShareToChats;
 import app.morphe.extension.facebook.menu.MenuTiles;
 import app.morphe.extension.facebook.misc.AppLock;
 import app.morphe.extension.facebook.misc.ShareSheetItems;
+import app.morphe.extension.facebook.notifications.MarkAllRead;
 import app.morphe.extension.facebook.notifications.NotificationSound;
 import app.morphe.extension.shared.L10n;
 import app.morphe.extension.shared.Utils;
@@ -66,7 +68,8 @@ final class AppPages {
     static void chats(HushfacebookPreferenceFragment page, PreferenceScreen screen, Context context,
             Set<PatchFamily> build) {
         if (build.contains(PatchFamily.MESSENGER_CARD) || build.contains(PatchFamily.CHAT_LIST)
-                || build.contains(PatchFamily.MESSENGER_ICON) || build.contains(PatchFamily.ORIGINAL_CHAT_MEDIA)) {
+                || build.contains(PatchFamily.MESSENGER_ICON) || build.contains(PatchFamily.ORIGINAL_CHAT_MEDIA)
+                || build.contains(PatchFamily.SHARE_TO_CHATS) || build.contains(PatchFamily.CHAT_BACKGROUND)) {
             PreferenceCategory chats = category(screen, L10n.t("Chats and Messenger"));
             if (build.contains(PatchFamily.MESSENGER_CARD)) {
                 chats.addPreference(toggle(context, Settings.HIDE_GET_MESSENGER_CARD,
@@ -109,6 +112,24 @@ final class AppPages {
                         L10n.t("Sends photos and videos in Facebook chats at full quality. Photos lose location and camera details. "
                                 + "Big files and videos with a location tag are still shrunk.")));
             }
+            if (build.contains(PatchFamily.SHARE_TO_CHATS)) {
+                // The share menu lists the share target only while it's turned on, so the switch
+                // turns it on or off right away.
+                SwitchPreference share = toggle(context, Settings.SHARE_TO_CHATS,
+                        L10n.t("Adds Facebook chats to Android's share menu. A photo or video you share there is saved to "
+                                + "your gallery and text is copied, then your chats open so you can pick one and send it."));
+                share.setOnPreferenceChangeListener((preference, value) -> {
+                    Settings.SHARE_TO_CHATS.save((Boolean) value);
+                    ShareToChats.changed(context);
+                    return true;
+                });
+                chats.addPreference(share);
+            }
+            if (build.contains(PatchFamily.CHAT_BACKGROUND)) {
+                // Two color code rows, no switch: every chat's color, then the last chat's own (#573).
+                chats.addPreference(page.chatColorRow(context, false));
+                chats.addPreference(page.chatColorRow(context, true));
+            }
         }
     }
 
@@ -139,6 +160,13 @@ final class AppPages {
             return true;
         });
         menu.addPreference(watched);
+        // Beside the other Menu rows, though Resume long videos owns it, so a pause takes it too (#529).
+        // The Menu asks for its rows each time it builds them, so no restart is needed.
+        if (build.contains(PatchFamily.MENU_SETTINGS_ROW) && build.contains(PatchFamily.RESUME_LONG_VIDEOS)) {
+            menu.addPreference(toggle(context, Settings.RECENTLY_WATCHED_MENU_ROW,
+                    L10n.t("Adds a Recently watched row at the end of Settings and privacy in Facebook's Menu. It opens "
+                            + "the list that Remember what you watch keeps.")));
+        }
         // The settings entry's own, so every build has it, and a pause leaves it as it is (#146).
         // Three ways into the settings, each with a switch. The last one still on stays on and greyed out.
         boolean rowInBuild = build.contains(PatchFamily.MENU_SETTINGS_ROW);
@@ -247,7 +275,8 @@ final class AppPages {
         if (build.contains(PatchFamily.META_AI_SEARCH) || build.contains(PatchFamily.SPONSORED_SEARCH)
                 || build.contains(PatchFamily.SUGGESTED_POSTS) || build.contains(PatchFamily.SEARCH_HISTORY)
                 || build.contains(PatchFamily.SEARCH_DATE_RANGE) || build.contains(PatchFamily.SEARCH_POSTS_TAB)
-                || build.contains(PatchFamily.SEARCH_SAVED_BUTTON)) {
+                || build.contains(PatchFamily.SEARCH_SAVED_BUTTON)
+                || build.contains(PatchFamily.SEARCH_INSIDE_PROFILES)) {
             PreferenceCategory search = category(screen, L10n.t("Search"));
             if (build.contains(PatchFamily.META_AI_SEARCH)) {
                 search.addPreference(toggle(context, Settings.HIDE_META_AI_IN_SEARCH,
@@ -280,11 +309,19 @@ final class AppPages {
                 search.addPreference(toggle(context, Settings.SEARCH_POSTS_TAB,
                         L10n.t("Puts Posts back in the row over search results, after Reels, so you can see only posts "
                                 + "for what you searched.")));
+                search.addPreference(toggle(context, Settings.SEARCH_VIDEOS_TAB,
+                        L10n.t("Puts Videos in the row over search results, next to Posts, so you can see only videos "
+                                + "for what you searched.")));
             }
             if (build.contains(PatchFamily.SEARCH_SAVED_BUTTON)) {
                 search.addPreference(toggle(context, Settings.SEARCH_SAVED_BUTTON,
                         L10n.t("Puts a Saved button at the end of the search bar, so your saved posts and videos are one "
                                 + "tap away. Restart Facebook to see the change.")));
+            }
+            if (build.contains(PatchFamily.SEARCH_INSIDE_PROFILES)) {
+                search.addPreference(toggle(context, Settings.SEARCH_INSIDE_PROFILES,
+                        L10n.t("The search button at the top of a profile or Page searches only that profile or "
+                                + "Page, so you can find its older posts without scrolling.")));
             }
         }
     }
@@ -346,6 +383,7 @@ final class AppPages {
             Set<PatchFamily> build) {
         PreferenceCategory notifications = category(screen, L10n.t("Notifications"));
         if (build.contains(PatchFamily.PROMO_NOTIFICATIONS)) {
+            notifications.addPreference(markAllReadRow(context));
             notifications.addPreference(toggle(context, Settings.BLOCK_TRENDING_VIDEO_NOTIFICATIONS,
                     L10n.t("Trending videos and the reels Facebook picked for you stop showing up in your "
                             + "notifications.")));
@@ -384,6 +422,43 @@ final class AppPages {
                             + "always arrive. Android's notification settings for Facebook can block more.")));
         }
         notifications.addPreference(notificationSoundRow(context));
+    }
+
+    /** The row that marks every notification read. */
+    static final String MARK_ALL_READ = "action_mark_all_notifications_read";
+
+    /**
+     * A tap marks every notification read through the action the Notifications tab's three-dot menu
+     * runs, which some accounts never get (Discussion #338), and a toast says how it went. It
+     * comes with Block promotional notifications, whose patch fills that action in.
+     */
+    static Preference markAllReadRow(Context context) {
+        SettingsRows.Row row = new SettingsRows.Row(context);
+        row.setKey(MARK_ALL_READ);
+        row.setPersistent(false);
+        row.actsAtOnce = true;
+        row.setTitle(L10n.t("Mark all notifications as read"));
+        row.setSummary(L10n.t("Clears every unread dot in the Notifications tab at once, like Mark all as read in the "
+                + "three-dot menu there, which some accounts don't have."));
+        row.setOnPreferenceClickListener(p -> {
+            Utils.showToastLong(markAllReadMessage(MarkAllRead.run(p.getContext())));
+            return true;
+        });
+        return row;
+    }
+
+    static String markAllReadMessage(MarkAllRead.Outcome outcome) {
+        switch (outcome) {
+            case DONE:
+                return L10n.t("All your notifications are marked as read.");
+            case NO_SESSION:
+                return L10n.t("Nothing was marked, since Facebook didn't say who's signed in. Open the Notifications tab "
+                        + "once, then try again.");
+            case NOT_IN_BUILD:
+                return L10n.t("This build can't mark notifications as read.");
+            default:
+                return L10n.t("Facebook couldn't mark your notifications as read. Try again in a moment.");
+        }
     }
 
     /**
@@ -624,6 +699,8 @@ final class AppPages {
         privacy.addPreference(toggle(context, Settings.HIDE_BLOCKED_LIST_PICTURES,
                 L10n.t("People you've blocked show without their profile pictures on the Blocking page in Facebook's "
                         + "settings. Reopen the page if it's already open.")));
+        // The settings entry's own too: each of Facebook's processes sets it as it starts (#504).
+        privacy.addPreference(HushfacebookPreferenceFragment.proxyRow(context));
         if (build.contains(PatchFamily.ANALYTICS_UPLOADS)) {
             // XAnalytics resumes its uploader once, as Facebook starts.
             privacy.addPreference(toggle(context, Settings.HOLD_ANALYTICS_UPLOADS,

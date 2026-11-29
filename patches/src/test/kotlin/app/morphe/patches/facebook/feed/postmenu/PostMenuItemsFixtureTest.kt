@@ -8,7 +8,13 @@ import app.morphe.ExtensionDex
 import app.morphe.Fixtures
 import app.morphe.PatchContexts
 import app.morphe.patches.facebook.comments.summaries.descriptor
+import app.morphe.patches.facebook.downloads.photo.downloadPhotoPatch
+import app.morphe.patches.facebook.downloads.video.downloadVideoPatch
 import app.morphe.patches.facebook.feed.FixtureDex
+import app.morphe.patches.facebook.feed.holdsString
+import app.morphe.patches.facebook.feed.isStringTable
+import app.morphe.patches.facebook.feed.namesString
+import app.morphe.patches.facebook.feed.resolveStatic
 import app.morphe.patches.facebook.misc.extension.SETTINGS_STATUS
 import app.morphe.patches.facebook.misc.upsells.isEnumNaming
 import app.morphe.patches.shared.compat.AppCompatibilities
@@ -21,8 +27,10 @@ import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstructio
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +52,18 @@ class PostMenuItemsFixtureTest {
     private fun ClassDef.method(like: Method): Method = methods.single {
         it.name == like.name && it.returnType == like.returnType &&
             it.parameterTypes.map(CharSequence::toString) == like.parameterTypes.map(CharSequence::toString)
+    }
+
+    /** The classes holding [string], and where one is a string table holding it, the classes asking it for [string]. */
+    private fun classesNaming(bundle: File, string: String): List<ClassDef> {
+        val held = FixtureDex.classesHolding(bundle, string)
+        val tables = held.filter { owner -> owner.methods.any { isStringTable(it) && holdsString(it, string) } }.associateBy { it.type }
+        if (tables.isEmpty()) return held
+        val resolve: (MethodReference) -> Method? = { call -> tables[call.definingClass]?.let { resolveStatic(it, call) } }
+        val asking = FixtureDex.methodsWhere(bundle, { dex -> dex.typeSection.any { it.toString() in tables } }) {
+            !isStringTable(it) && !holdsString(it, string) && namesString(it, string, resolve)
+        }.map { it.definingClass }.toSet()
+        return (held + FixtureDex.classes(bundle, asking).values).distinctBy { it.type }
     }
 
     @Test
@@ -78,13 +98,22 @@ class PostMenuItemsFixtureTest {
                 assertTrue("$name: the helper isn't static", AccessFlags.STATIC.isSet(helper.accessFlags))
                 assertEquals("$name: the helper's shape", listOf("Ljava/lang/Object;"), helper.parameterTypes.map { it.toString() })
                 val handed = helper.code().mapNotNull { it.text() }
-                assertEquals("$name: the helper's names", 3, handed.size)
-                val (metadata, kindField, firstPage) = handed
+                assertEquals("$name: the helper's names", 4, handed.size)
+                val (metadata, kindField, firstPage, twoSteps) = handed
                 val metaClass = FixtureDex.classes(bundle, setOf("L${metadata.replace('.', '/')};")).values.singleOrNull()
                 assertTrue("$name: $metadata isn't a class of this build", metaClass != null)
                 assertEquals("$name: $metadata.$kindField isn't the kind", kind,
                     metaClass!!.fields.singleOrNull { it.name == kindField }?.type)
                 assertTrue("$name: $firstPage isn't one of ${holder.type}'s lists", firstPage in holderLists)
+                // The sheet in two steps (#629): the one flag of the holder's the sorter writes, and
+                // the sheet's presenter reads it.
+                assertEquals("$name: $twoSteps isn't one of ${holder.type}'s flags", "Z",
+                    holder.fields.singleOrNull { it.name == twoSteps && !AccessFlags.STATIC.isSet(it.accessFlags) }?.type)
+                assertTrue("$name: the sorter doesn't write $twoSteps", sorter.code().any {
+                    it.opcode == Opcode.IPUT_BOOLEAN && ((it as ReferenceInstruction).reference as FieldReference)
+                        .let { field -> field.definingClass == holder.type && field.name == twoSteps }
+                })
+                assertEquals("$name: the helper hands over the holder's flag", twoSteps, twoStepFlag(sorter))
                 assertEquals("$name: the helper calls the extension", POST_MENU_ARRANGE,
                     helper.code().single { it.opcode == Opcode.INVOKE_STATIC }.called())
 
@@ -124,8 +153,11 @@ class PostMenuItemsFixtureTest {
                 val sorter = FixtureDex.methodsWhere(bundle, { dex -> dex.typeSection.any { it.toString() == kind.type } }) {
                     isPostMenuSorter(it, kind.type)
                 }.single()
-                val loggerClasses = FixtureDex.classesHolding(bundle, REEL_INTERESTED)
-                val sheets = loggerClasses.flatMap { it.methods.mapNotNull(::reelSheetOf) }
+                // 588's Android 9 build has the logger ask a string table for the ids.
+                val loggerClasses = classesNaming(bundle, REEL_INTERESTED)
+                val byType = loggerClasses.associateBy { it.type }
+                val resolve: (MethodReference) -> Method? = { call -> byType[call.definingClass]?.let { resolveStatic(it, call) } }
+                val sheets = loggerClasses.flatMap { owner -> owner.methods.filter { !isStringTable(it) }.mapNotNull { reelSheetOf(it, resolve) } }
                     .distinctBy { "${it.rows}|${it.model}->${it.idMethod}" }
                 assertEquals("$name: reel More sheet loggers", 1, sheets.size)
                 val sheet = sheets.single()
@@ -176,11 +208,119 @@ class PostMenuItemsFixtureTest {
     }
 
     @Test
+    fun `each declared build's reel sheet header asks the extension before drawing Interested and Not interested`() {
+        val versions = AppCompatibilities.facebook().single().targets.mapNotNull { it.version }.toSet()
+        val checked = mutableSetOf<String>()
+        for (version in versions) {
+            for (bundle in Fixtures.files { it.extension == "apkm" && it.name.contains("-$version-") }) {
+                val name = bundle.name
+                val loggerClasses = classesNaming(bundle, REEL_INTERESTED)
+                val byType = loggerClasses.associateBy { it.type }
+                val resolve: (MethodReference) -> Method? = { call -> byType[call.definingClass]?.let { resolveStatic(it, call) } }
+                val titles = loggerClasses.flatMap { owner -> owner.methods.filter { !isStringTable(it) && reelSheetOf(it, resolve) != null } }
+                    .mapNotNull { preferenceTitlesOf(it) }.distinct()
+                assertEquals("$name: the header's title holders the logger reads", 1, titles.size)
+                val renders = FixtureDex.methodsWhere(bundle, { dex -> dex.typeSection.any { it.toString() == titles.single() } }) {
+                    readsBothTitles(it, titles.single())
+                }
+                assertEquals("$name: renders reading both titles", 1, renders.size)
+                val render = renders.single()
+                val rowsAt = preferenceRowsAt(render)
+                assertTrue("$name: ${render.definingClass}->render hands no two rows on", rowsAt != null)
+
+                val pool = (loggerClasses + ExtensionDex.classDef(SETTINGS_STATUS)).associateByTo(mutableMapOf()) { it.type }
+                pool += FixtureDex.classes(bundle, setOf(render.definingClass, titles.single()))
+                val context = PatchContexts.of(pool.values)
+                val header = context.findReelPreferenceHeader()
+                assertEquals("$name: the patch finds the same render", "${render.definingClass}->render", "${header.render.definingClass}->${header.render.name}")
+                context.hookReelPreferenceHeader(header)
+
+                val patched = context.mutableClassDefBy(render.definingClass).methods
+                    .single { readsBothTitles(it, titles.single()) }.code()
+                val original = render.code()
+                assertEquals("$name: the question and the row filter", original.size + 5 + 2, patched.size)
+                assertEquals("$name: the render asks first", POST_MENU_REEL_PREFERENCES_HIDDEN, patched[0].called())
+                assertEquals("$name: and draws nothing on a yes",
+                    listOf(Opcode.MOVE_RESULT, Opcode.IF_EQZ, Opcode.CONST_4, Opcode.RETURN_OBJECT),
+                    patched.subList(1, 5).map { it.opcode })
+                val filter = patched[rowsAt!! + 5]
+                assertEquals("$name: the rows go through the extension", POST_MENU_REEL_PREFERENCE_ROWS, filter.called())
+                val rows = (filter as RegisterRangeInstruction).startRegister
+                assertEquals("$name: the rows come back in v$rows", listOf(Opcode.MOVE_RESULT_OBJECT, rows),
+                    listOf(patched[rowsAt + 6].opcode, (patched[rowsAt + 6] as OneRegisterInstruction).registerA))
+                assertEquals("$name: then go to their column", original[rowsAt].called(), patched[rowsAt + 7].called())
+                checked += version
+            }
+        }
+        assertEquals("a declared build has no fixture", versions, checked)
+    }
+
+    @Test
+    fun `each declared build's reel row builder asks the extension before building a row`() {
+        val versions = AppCompatibilities.facebook().single().targets.mapNotNull { it.version }.toSet()
+        val checked = mutableSetOf<String>()
+        for (version in versions) {
+            for (bundle in Fixtures.files { it.extension == "apkm" && it.name.contains("-$version-") }) {
+                val name = bundle.name
+                val loggerClasses = classesNaming(bundle, REEL_INTERESTED)
+                val byType = loggerClasses.associateBy { it.type }
+                val resolve: (MethodReference) -> Method? = { call -> byType[call.definingClass]?.let { resolveStatic(it, call) } }
+                val sheet = loggerClasses.flatMap { owner -> owner.methods.filter { !isStringTable(it) }.mapNotNull { reelSheetOf(it, resolve) } }
+                    .distinctBy { "${it.rows}|${it.model}->${it.idMethod}" }.single()
+                val builders = FixtureDex.methodsWhere(bundle, { dex -> dex.typeSection.any { it.toString() == sheet.model } }) {
+                    buildsReelRow(it, sheet.model)
+                }
+                assertEquals("$name: methods building a row from a ${sheet.model}", 1, builders.size)
+                val builder = builders.single()
+
+                val pool = (loggerClasses + ExtensionDex.classDef(SETTINGS_STATUS)).associateByTo(mutableMapOf()) { it.type }
+                pool += FixtureDex.classes(bundle, setOf(builder.definingClass, sheet.model))
+                val context = PatchContexts.of(pool.values)
+                val found = context.findReelRowBuilder(sheet)
+                assertEquals("$name: the patch finds the same builder", "${builder.definingClass}->${builder.name}",
+                    "${found.definingClass}->${found.name}")
+                context.hookReelRowBuilder(found, sheet)
+
+                val original = builder.code()
+                val patched = context.mutableClassDefBy(builder.definingClass).method(builder).code()
+                assertEquals("$name: the question in front", original.size + 8, patched.size)
+                assertEquals("$name: the model goes first", Opcode.MOVE_OBJECT_FROM16, patched[0].opcode)
+                assertEquals("$name: with the names the extension reads its id by", listOf(javaName(sheet.model), sheet.idMethod),
+                    patched.subList(1, 3).map { it.text() })
+                assertEquals("$name: the builder asks first", POST_MENU_REEL_ROW_HIDDEN, patched[3].called())
+                assertEquals("$name: and builds no row on a yes",
+                    listOf(Opcode.MOVE_RESULT, Opcode.IF_EQZ, Opcode.CONST_4, Opcode.RETURN_OBJECT),
+                    patched.subList(4, 8).map { it.opcode })
+                assertEquals("$name: then builds as before", original.map { it.opcode }, patched.drop(8).map { it.opcode })
+                checked += version
+            }
+        }
+        assertEquals("a declared build has no fixture", versions, checked)
+    }
+
+    @Test
+    fun `the extension has the reel sheet header's hooks`() {
+        val methods = ExtensionDex.classDef(POST_MENU_ITEMS).methods
+        assertEquals(POST_MENU_REEL_PREFERENCES_HIDDEN, methods.singleOrNull { it.name == "reelPreferencesHidden" }?.descriptor())
+        assertEquals(POST_MENU_REEL_PREFERENCE_ROWS, methods.singleOrNull { it.name == "reelPreferenceRows" }?.descriptor())
+        assertEquals(POST_MENU_REEL_ROW_HIDDEN, methods.singleOrNull { it.name == "reelRowHidden" }?.descriptor())
+    }
+
+    @Test
     fun `the extension has the reel sheet's hook`() {
         val hook = ExtensionDex.classDef(POST_MENU_ITEMS).methods.singleOrNull { it.name == "reelRows" }
         assertTrue("the extension has no PostMenuItems.reelRows", hook != null)
         assertEquals("reelRows' shape", POST_MENU_REEL_ROWS, hook!!.descriptor())
         assertTrue("reelRows isn't static", AccessFlags.STATIC.isSet(hook.accessFlags))
+    }
+
+    /** #603: Download first's rows leave More options only through the sheet's hook. */
+    @Test
+    fun `the download patches bring the sheet's hook`() {
+        assertTrue("Download any video doesn't bring the post menu sheet's hook",
+            postMenuSheetHookPatch in downloadVideoPatch.dependencies)
+        assertTrue("Download any photo doesn't bring the post menu sheet's hook",
+            postMenuSheetHookPatch in downloadPhotoPatch.dependencies)
     }
 
     @Test

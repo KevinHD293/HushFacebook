@@ -7,9 +7,12 @@
 package app.morphe.extension.facebook.settings;
 
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.backgroundSummary;
+import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.appIconSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.burnInSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.burnInWaitSummary;
+import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.cleanReturnSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.foldLinesSummary;
+import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.videoBufferSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.holdReactionSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.reelDateStyleSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.commentsHeightSummary;
@@ -33,6 +36,8 @@ import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragm
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.textSizeSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.refreshRateSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.newRowMarkSummary;
+import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.headerFontSummary;
+import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.postAgeSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.quietHourLabel;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.saveStorageSummary;
 import static app.morphe.extension.facebook.settings.HushfacebookPreferenceFragment.saveToSummary;
@@ -72,10 +77,12 @@ import androidx.annotation.Nullable;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import app.morphe.extension.facebook.misc.AppIconChoice;
 import app.morphe.extension.facebook.comments.CommentOrder;
 import app.morphe.extension.facebook.comments.CommentsHeight;
 import app.morphe.extension.facebook.reels.BurnInMode;
 import app.morphe.extension.facebook.reels.BurnInWait;
+import app.morphe.extension.facebook.reels.CleanReturn;
 import app.morphe.extension.facebook.reels.HoldReaction;
 import app.morphe.extension.facebook.reels.ReelDateStyle;
 import app.morphe.extension.facebook.reels.ReelsOrder;
@@ -87,9 +94,11 @@ import app.morphe.extension.facebook.download.SaveTo;
 import app.morphe.extension.facebook.download.SendLink;
 import app.morphe.extension.facebook.feed.FoldLines;
 import app.morphe.extension.facebook.feed.PostWords;
+import app.morphe.extension.facebook.feed.PostAge;
 import app.morphe.extension.facebook.feed.ReactionCeiling;
 import app.morphe.extension.facebook.feed.TopicPacks;
 import app.morphe.extension.facebook.feed.SeenPosts;
+import app.morphe.extension.facebook.media.BufferSize;
 import app.morphe.extension.facebook.media.PlaybackQuality;
 import app.morphe.extension.facebook.media.RecentlyWatched;
 import app.morphe.extension.facebook.media.SurfaceQuality;
@@ -107,6 +116,7 @@ import app.morphe.extension.facebook.settings.SettingsRows.RowSemantics;
 import app.morphe.extension.shared.L10n;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.BooleanSetting;
+import app.morphe.extension.shared.settings.EnumSetting;
 import app.morphe.extension.shared.settings.preference.AbstractPreferenceFragment;
 
 /**
@@ -935,6 +945,64 @@ final class ValueRows {
     }
 
     /**
+     * A Chat background row (#573): the color behind the messages of every chat, or of the last
+     * chat seen. Its summary follows its text, and Save keeps the dialog open over a code that
+     * {@link app.morphe.extension.facebook.chats.ChatBackground} won't take.
+     */
+    static final class ChatColorRow extends EditTextPreference {
+        /** Says why Save was refused. The page sets it, since its dialogs close with it. */
+        @Nullable Consumer<String> refused;
+
+        /** Whether this is the last chat's row rather than every chat's. */
+        final boolean lastChat;
+
+        /** The last chat as {key, name}, or null for every chat's row or when no chat has been seen. */
+        @Nullable final String[] chat;
+
+        ChatColorRow(Context context, boolean lastChat, @Nullable String[] chat) {
+            super(context);
+            this.lastChat = lastChat;
+            this.chat = chat;
+        }
+
+        @Override
+        public void setText(String text) {
+            super.setText(text);
+            setSummary(HushfacebookPreferenceFragment.chatColorSummary(lastChat, chat, text));
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        /** Its edit dialog takes the screen's colours, as the Background color row's does. */
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) {
+                AlertDialog dialog = (AlertDialog) getDialog();
+                ScreenColors.dialog(dialog);
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(button -> {
+                    String why = app.morphe.extension.facebook.chats.ChatBackground.problem(
+                            getEditText().getText().toString());
+                    if (why != null) {
+                        if (refused != null) refused.accept(why);
+                        return;
+                    }
+                    Handler main = new Handler(Looper.getMainLooper());
+                    main.post(() -> onClick(dialog, DialogInterface.BUTTON_POSITIVE));
+                    main.post(dialog::dismiss);
+                });
+            }
+            fitAboveKeyboard(getDialog());
+        }
+    }
+
+    /**
      * Home header text's row (#230). Its summary follows its text, whoever sets it, and says what
      * the top of Home shows.
      */
@@ -1020,6 +1088,34 @@ final class ValueRows {
         public void setText(String text) {
             super.setText(text);
             setSummary(HushfacebookPreferenceFragment.sizeSummary(text));
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) ScreenColors.dialog((AlertDialog) getDialog());
+            fitAboveKeyboard(getDialog());
+        }
+    }
+
+    /** The In-app proxy row (#504). Its summary follows its text, whoever sets it. */
+    static final class ProxyRow extends EditTextPreference {
+        ProxyRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setText(String text) {
+            super.setText(text);
+            setSummary(HushfacebookPreferenceFragment.proxySummary(text));
         }
 
         @Override
@@ -1135,6 +1231,39 @@ final class ValueRows {
         void showSummary() {
             CharSequence chosen = getEntry();
             setSummary(chosen == null ? L10n.t("The phone's language") : chosen);
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        /** Its list takes the screen's colours, as the other rows' dialogs do. */
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) ScreenColors.dialog((AlertDialog) getDialog());
+        }
+    }
+
+    /** Settings language (#582), with the picked language's name under the title. */
+    static final class SettingsLanguageRow extends PlainSummaryList {
+        SettingsLanguageRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setValue(String value) {
+            super.setValue(value);
+            showSummary();
+        }
+
+        void showSummary() {
+            CharSequence chosen = getEntry();
+            setSummary(chosen == null ? L10n.t("Same as Facebook") : chosen);
         }
 
         @Override
@@ -1599,6 +1728,42 @@ final class ValueRows {
         }
     }
 
+    /** The App icon row (#467). Its summary follows its value, whoever sets it. */
+    static final class AppIconRow extends PlainSummaryList {
+        AppIconRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setValue(String value) {
+            super.setValue(value);
+            showSummary();
+        }
+
+        void showSummary() {
+            AppIconChoice choice = AppIconChoice.AS_PATCHED;
+            for (AppIconChoice candidate : AppIconChoice.values()) {
+                if (candidate.name().equals(getValue())) choice = candidate;
+            }
+            setSummary(appIconSummary(choice));
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        /** Its list takes the screen's colours, as the other rows' dialogs do. */
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) ScreenColors.dialog((AlertDialog) getDialog());
+        }
+    }
+
     /**
      * The Dim after row, Burn-in guard's wait (#288). Its summary follows its value, whoever sets it:
      * the person or an import.
@@ -1639,15 +1804,54 @@ final class ValueRows {
     }
 
     /**
-     * Fold long posts or Fold long comments (#497). Its summary follows its value, as Reaction's
-     * does.
+     * The Back to Clean mode row (#519). Its summary follows its value, whoever sets it: the person
+     * or an import.
+     */
+    static final class CleanReturnRow extends PlainSummaryList {
+        CleanReturnRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setValue(String value) {
+            super.setValue(value);
+            showSummary();
+        }
+
+        void showSummary() {
+            CleanReturn choice = CleanReturn.OFF;
+            for (CleanReturn candidate : CleanReturn.values()) {
+                if (candidate.name().equals(getValue())) choice = candidate;
+            }
+            setSummary(cleanReturnSummary(choice));
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        /** Its list takes the screen's colours, as the other rows' dialogs do. */
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) ScreenColors.dialog((AlertDialog) getDialog());
+        }
+    }
+
+    /**
+     * Fold long posts, Fold long comments (#497) or Fold reel captions (#506). Its summary follows
+     * its value, as Reaction's does.
      */
     static final class FoldLinesRow extends PlainSummaryList {
-        private final boolean comments;
+        private final EnumSetting<FoldLines> setting;
 
-        FoldLinesRow(Context context, boolean comments) {
+        FoldLinesRow(Context context, EnumSetting<FoldLines> setting) {
             super(context);
-            this.comments = comments;
+            this.setting = setting;
         }
 
         @Override
@@ -1661,7 +1865,43 @@ final class ValueRows {
             for (FoldLines candidate : FoldLines.values()) {
                 if (candidate.name().equals(getValue())) lines = candidate;
             }
-            setSummary(foldLinesSummary(lines, comments));
+            setSummary(foldLinesSummary(lines, setting));
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        /** Its list takes the screen's colours, as the other rows' dialogs do. */
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) ScreenColors.dialog((AlertDialog) getDialog());
+        }
+    }
+
+    /** Video buffer (#526). Its summary follows its value, as Fold long posts' does. */
+    static final class VideoBufferRow extends PlainSummaryList {
+        VideoBufferRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setValue(String value) {
+            super.setValue(value);
+            showSummary();
+        }
+
+        void showSummary() {
+            BufferSize size = BufferSize.FACEBOOK;
+            for (BufferSize candidate : BufferSize.values()) {
+                if (candidate.name().equals(getValue())) size = candidate;
+            }
+            setSummary(videoBufferSummary(size));
         }
 
         @Override
@@ -1828,6 +2068,45 @@ final class ValueRows {
     }
 
     /**
+     * The Header text font row (#532). Its summary follows its value, whoever sets it: the person or
+     * an import.
+     */
+    static final class HeaderFontRow extends PlainSummaryList {
+        HeaderFontRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setValue(String value) {
+            super.setValue(value);
+            showSummary();
+        }
+
+        void showSummary() {
+            HeaderFont font = HeaderFont.BOLD;
+            for (HeaderFont candidate : HeaderFont.values()) {
+                if (candidate.name().equals(getValue())) font = candidate;
+            }
+            setSummary(headerFontSummary(font));
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        /** Its list takes the screen's colours, as the other rows' dialogs do. */
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) ScreenColors.dialog((AlertDialog) getDialog());
+        }
+    }
+
+    /**
      * The text size row. Its summary follows its value, whoever sets it: the person, the shared
      * page syncing it from the setting, or an import.
      */
@@ -1926,6 +2205,45 @@ final class ValueRows {
                 if (candidate.name().equals(getValue())) ceiling = candidate;
             }
             setSummary(ceilingSummary(ceiling));
+        }
+
+        @Override
+        protected void onBindView(View view) {
+            super.onBindView(view);
+            showAllText(view);
+            ScreenColors.row(view, this);
+            view.setAccessibilityDelegate(new RowSemantics(this, Button.class));
+        }
+
+        /** Its list takes the screen's colours, as the other rows' dialogs do. */
+        @Override
+        protected void showDialog(Bundle state) {
+            super.showDialog(state);
+            if (getDialog() instanceof AlertDialog) ScreenColors.dialog((AlertDialog) getDialog());
+        }
+    }
+
+    /**
+     * The Hide posts older than row (#627). Its summary follows its value, whoever sets it: the
+     * person, the shared page syncing it from the setting, or an import.
+     */
+    static final class PostAgeRow extends PlainSummaryList {
+        PostAgeRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setValue(String value) {
+            super.setValue(value);
+            showSummary();
+        }
+
+        void showSummary() {
+            PostAge age = PostAge.OFF;
+            for (PostAge candidate : PostAge.values()) {
+                if (candidate.name().equals(getValue())) age = candidate;
+            }
+            setSummary(postAgeSummary(age));
         }
 
         @Override

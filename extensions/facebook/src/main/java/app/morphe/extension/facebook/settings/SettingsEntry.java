@@ -49,6 +49,8 @@ import app.morphe.extension.shared.settings.BooleanSetting;
 import app.morphe.extension.shared.settings.HushfacebookPause;
 import app.morphe.extension.shared.settings.preference.ReopenSettingsAfterRestart;
 import app.morphe.extension.facebook.ads.AudienceNetwork;
+import app.morphe.extension.facebook.chats.ShareToChats;
+import app.morphe.extension.facebook.comments.CommentSheetOptions;
 import app.morphe.extension.facebook.download.ClipboardLink;
 import app.morphe.extension.facebook.download.SaveLeftovers;
 import app.morphe.extension.facebook.download.SavedFileActions;
@@ -59,6 +61,8 @@ import app.morphe.extension.facebook.media.FeedSound;
 import app.morphe.extension.facebook.media.ResumePlayback;
 import app.morphe.extension.facebook.menu.MenuLayoutDump;
 import app.morphe.extension.facebook.media.TapToPlay;
+import app.morphe.extension.facebook.media.VideoBuffer;
+import app.morphe.extension.facebook.misc.AppIcon;
 import app.morphe.extension.facebook.misc.AppIcons;
 import app.morphe.extension.facebook.misc.AppLock;
 import app.morphe.extension.facebook.misc.BreakTimer;
@@ -69,9 +73,12 @@ import app.morphe.extension.facebook.misc.OpeningPause;
 import app.morphe.extension.facebook.misc.RefreshRate;
 import app.morphe.extension.facebook.misc.ScreenTransitions;
 import app.morphe.extension.facebook.misc.TextSize;
+import app.morphe.extension.facebook.navigation.CenteredFeed;
+import app.morphe.extension.facebook.navigation.GroupTabBar;
 import app.morphe.extension.facebook.navigation.HiddenStatusBar;
 import app.morphe.extension.facebook.navigation.MarketplaceFilterButton;
 import app.morphe.extension.facebook.navigation.ReelsTab;
+import app.morphe.extension.facebook.navigation.ReelsTabBarHidden;
 import app.morphe.extension.facebook.navigation.TranslucentBars;
 import app.morphe.extension.facebook.notifications.PushDiagnostics;
 import app.morphe.extension.facebook.reels.BurnInGuard;
@@ -85,6 +92,7 @@ import app.morphe.extension.facebook.stories.StoryTaps;
 import app.morphe.extension.facebook.stories.SuggestedStories;
 import app.morphe.extension.facebook.theme.AccentResources;
 import app.morphe.extension.facebook.theme.AmoledResources;
+import app.morphe.extension.facebook.theme.MaterialYouSwitch;
 import app.morphe.extension.facebook.theme.MaterialYouTheme;
 
 /**
@@ -148,7 +156,7 @@ public final class SettingsEntry {
      * color each activity's resources take the accent's colour table. Also where the release
      * check, when it's on, asks at most once a day, on a worker, and where what a save cut short
      * by Android left behind is removed, on a worker too. Every process starts private push
-     * observations. Other processes also start Lock Facebook's watch ({@link AppLock#watch}). The
+     * observations and takes the In-app proxy ({@link InAppProxy}). Other processes also start Lock Facebook's watch ({@link AppLock#watch}). The
      * report's network count starts here too ({@link NetworkUsage}), and any Audience Network
      * component that's on goes back off ({@link AudienceNetwork#keepOff}). A start that the settings
      * screen's restart row asked for opens the screen again, on the page it was on.
@@ -158,12 +166,15 @@ public final class SettingsEntry {
             PushDiagnostics.initialize(context);
             if (!Utils.isMainProcess()) {
                 // Instant Games, the Audience Network ads and Facebook's crash screen have
-                // processes of their own. Only the lock watches their screens.
+                // processes of their own. Only the lock watches their screens, and their
+                // connections take the In-app proxy too.
+                InAppProxy.start(context);
                 AppLock.watch(context);
                 return;
             }
             // First, so a settings file an audit pushed is saved before anything below reads it.
             AuditMode.onApplicationCreate(context);
+            InAppProxy.start(context);
             NetworkUsage.start(context);
             if (context instanceof Application && !callbacksRegistered) {
                 ((Application) context).registerActivityLifecycleCallbacks(new OpenWhenResumed());
@@ -187,18 +198,29 @@ public final class SettingsEntry {
             if (SettingsStatus.returnRefresh()) HomeBack.watch(context);
             // Keep feed videos muted: a sound left on goes off again when Facebook comes back (#465).
             if (SettingsStatus.keepFeedVideosMuted()) FeedSound.watch(context);
+            // Video buffer: a paused video still loading rests while no Facebook screen is started (#548).
+            if (SettingsStatus.videoBuffer()) VideoBuffer.watch(context);
+            // Hide the video comment box: the seek bar goes down only in the Shorts viewer's screen (#552).
+            if (SettingsStatus.commentSheetOptions()) CommentSheetOptions.watch(context);
             watchLauncherChanges(context);
+            // Pick the app icon (#467): the picked icon goes on when Facebook goes to the background.
+            if (SettingsStatus.appIcon()) AppIcon.install(context);
             TextSize.application(context);
-            // Only with the theme in the build, so its class and palette aren't loaded otherwise.
-            if (SettingsStatus.materialYouTheme()) MaterialYouTheme.watchWindows(context);
-            // Accent color's route five, for the colours views inflated from XML read themselves.
-            if (SettingsStatus.accentColor()) AccentResources.watchActivities(context);
+            // Only with the theme in the build and switched on, so its class and palette aren't loaded otherwise.
+            if (MaterialYouSwitch.on()) MaterialYouTheme.watchWindows(context);
+            // Accent color's route five, for the colours views inflated from XML read themselves, and
+            // with Material You switched off, its colours put back in each activity's (D#527).
+            if (SettingsStatus.accentColor() || MaterialYouSwitch.off()) AccentResources.watchActivities(context);
             // AMOLED's Background color row, for the colours views inflated from XML read themselves (#214).
             if (SettingsStatus.amoledTheme()) AmoledResources.watchActivities(context);
             // See-through bars, a switch of the tab bar patch: each main screen as it resumes.
             if (SettingsStatus.bottomTabBar()) {
                 TranslucentBars.watch(context);
                 HiddenStatusBar.watch(context);
+                // Center the feed on big screens (#531): each main screen's lists as it lays out.
+                CenteredFeed.watch(context);
+                // Keep the tab bar in groups (#503): each group's page as it comes to the front.
+                GroupTabBar.watch(context);
             }
             // Open feed videos on their own, a Clean up Reels switch: which screen is in front.
             // And the top bar of the full-screen player, another (#311): looked through after each layout.
@@ -833,6 +855,9 @@ public final class SettingsEntry {
             WatchHistoryShortcut.refresh(activity);
             FreeStuffShortcut.refresh(activity);
             if (SettingsStatus.sponsoredMarketplace()) MarketplaceFilterButton.activityResumed(activity);
+            if (SettingsStatus.bottomTabBar()) ReelsTabBarHidden.activityShown(activity);
+            // Keeps the share target in step with its switch, and presses Messaging after a share (#568).
+            if (SettingsStatus.shareToChats()) ShareToChats.activityResumed(activity);
         }
 
         @Override
@@ -865,6 +890,7 @@ public final class SettingsEntry {
             ScreenTransitions.activityCreated(activity);
             if (SettingsStatus.storySeen()) StorySeenButton.activityCreated(activity);
             if (SettingsStatus.suggestedStories()) SuggestedStories.activityCreated(activity);
+            if (SettingsStatus.bottomTabBar()) ReelsTabBarHidden.activityShown(activity);
         }
 
         @Override

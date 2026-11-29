@@ -13,16 +13,25 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.TextureView;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 import org.junit.After;
 import org.junit.Before;
@@ -34,15 +43,25 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowLog;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import app.morphe.extension.facebook.misc.AppLockForTests;
 import app.morphe.extension.facebook.settings.FamilyNames;
 import app.morphe.extension.facebook.settings.Settings;
 import app.morphe.extension.shared.SettingsContextRule;
 import app.morphe.extension.shared.diagnostics.HookStatus;
+import app.morphe.extension.shared.settings.BaseSettings;
 import app.morphe.extension.shared.settings.HushfacebookPause;
 import app.morphe.extension.shared.settings.PauseForTests;
 
@@ -79,7 +98,9 @@ public class SavedChainTest {
             super.onCreate(state);
             requestWindowFeature(Window.FEATURE_NO_TITLE);
             FrameLayout root = new FrameLayout(this);
-            list = new GridRecyclerView(this, getIntent().getIntExtra("cards", 6), getIntent().getBooleanExtra("labels", true));
+            list = new GridRecyclerView(this, getIntent().getIntExtra("cards", 6), getIntent().getBooleanExtra("labels", true),
+                    getIntent().getBooleanExtra("pictures", false), getIntent().getIntExtra("failing", -1),
+                    getIntent().getIntExtra("laidOut", -1));
             root.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, LIST_H));
             setContentView(root);
         }
@@ -99,6 +120,7 @@ public class SavedChainTest {
     public static final class ReelsViewer extends Activity {
         final List<Integer> facebook = new ArrayList<>();
         int reads = 1;
+        TextureView player;
 
         @Override
         protected void onCreate(Bundle state) {
@@ -107,7 +129,64 @@ public class SavedChainTest {
             requestWindowFeature(Window.FEATURE_NO_TITLE);
             FrameLayout video = new FrameLayout(this);
             video.setOnTouchListener((view, event) -> facebook.add(event.getActionMasked()));
+            if (getIntent().getBooleanExtra("video", false)) {
+                // Where Facebook 588 first lays a new viewer's video out: fitted to the width, under
+                // the status bar (S22 2026-11-22).
+                player = new TextureView(this);
+                FrameLayout.LayoutParams fitted = new FrameLayout.LayoutParams(360, 640);
+                fitted.topMargin = 24;
+                video.addView(player, fitted);
+            }
             setContentView(video);
+        }
+
+        /**
+         * Facebook filling the screen with the video a moment later, up under the status bar: its
+         * viewer draws edge to edge, so the video's top is the window's top (0,0 on the S22).
+         */
+        void fill() {
+            int[] content = new int[2];
+            content().getLocationInWindow(content);
+            FrameLayout.LayoutParams full = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            full.topMargin = -content[1];
+            player.setLayoutParams(full);
+        }
+
+        /**
+         * Facebook giving the video its own shape, wider than the window and centered, its top a
+         * pixel below the window's (1185x2105 at -52,1 on the S22).
+         */
+        void cropToFill() {
+            int[] content = new int[2];
+            content().getLocationInWindow(content);
+            FrameLayout.LayoutParams crop = new FrameLayout.LayoutParams(400, 700);
+            crop.leftMargin = -20;
+            crop.topMargin = 1 - content[1];
+            player.setLayoutParams(crop);
+        }
+
+        /** The view holding the video when {@link #band} moved it, else null. */
+        View holder;
+
+        /** Facebook playing the video in a band [height] tall from [top]: a holder there, the video filling it. */
+        void band(int top, int height) {
+            ViewGroup video = (ViewGroup) player.getParent();
+            video.removeView(player);
+            FrameLayout band = new FrameLayout(this);
+            band.addView(player, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
+            place.topMargin = top;
+            video.addView(band, place);
+            holder = band;
+        }
+
+        /** Facebook laying the video out again on its way, still under the status bar. */
+        void refit() {
+            FrameLayout.LayoutParams fitted = new FrameLayout.LayoutParams(360, 600);
+            fitted.topMargin = 40;
+            player.setLayoutParams(fitted);
         }
 
         @Override
@@ -123,26 +202,128 @@ public class SavedChainTest {
         }
     }
 
+    /** The colors of the cards' pictures, card by card, in tests that give them pictures. */
+    private static final int[] COLORS = {Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.MAGENTA, Color.CYAN};
+
+    static int colorOf(int card) {
+        return COLORS[card % COLORS.length];
+    }
+
+    /** A card's image: [color] all over but for a white corner, so it isn't one plain color. */
+    static Bitmap imageOf(int color, int width, int height) {
+        Bitmap image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        image.eraseColor(color);
+        for (int x = 0; x < 10; x++) {
+            for (int y = 0; y < 10; y++) image.setPixel(x, y, Color.WHITE);
+        }
+        return image;
+    }
+
+    static ImageView imageView(Context context, int color, int width, int height) {
+        ImageView image = new ImageView(context);
+        image.setScaleType(ImageView.ScaleType.FIT_XY);
+        image.setImageBitmap(imageOf(color, width, height));
+        return image;
+    }
+
+    /** A card's image that draws in its own window but throws when drawn anywhere else, its image included. */
+    static final class FailingImage extends ImageView {
+        FailingImage(Context context, int color) {
+            super(context);
+            setScaleType(ScaleType.FIT_XY);
+            setImageDrawable(new BitmapDrawable(context.getResources(), imageOf(color, CARD_W, CARD_H)) {
+                @Override
+                public void draw(Canvas canvas) {
+                    check(canvas);
+                    super.draw(canvas);
+                }
+            });
+        }
+
+        void check(Canvas canvas) {
+            if (canvas.getWidth() != getRootView().getWidth()) throw new IllegalStateException("drawn outside its window");
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            check(canvas);
+            super.draw(canvas);
+        }
+    }
+
+    /**
+     * A card's image kept on the GPU, the way Facebook's images can be: a plain canvas refuses it, as
+     * Android's does a hardware bitmap, and only a recorded picture takes it.
+     */
+    static final class GpuImage extends ImageView {
+        GpuImage(Context context, int color, int width, int height) {
+            super(context);
+            setScaleType(ScaleType.FIT_XY);
+            setImageDrawable(new BitmapDrawable(context.getResources(), imageOf(color, width, height)) {
+                @Override
+                public void draw(Canvas canvas) {
+                    check(canvas);
+                    super.draw(canvas);
+                }
+            });
+        }
+
+        static void check(Canvas canvas) {
+            if (!canvas.getClass().getSimpleName().equals("PictureCanvas")) {
+                throw new IllegalArgumentException("Software rendering doesn't support hardware bitmaps");
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            check(canvas);
+            super.draw(canvas);
+        }
+    }
+
     /** Two columns of cards that scroll by moving the cards, as a RecyclerView does, and keep every touch they get. */
     static final class GridRecyclerView extends ViewGroup {
         final List<List<Integer>> touches = new ArrayList<>();
+        /** Cards not laid out yet: each joins the list inside the scroll that brings its row into view. */
+        final List<View> held = new ArrayList<>();
         int offset;
 
-        GridRecyclerView(Context context, int cards, boolean labels) {
+        /**
+         * With [pictures] each card shows an image of its own color, and card [failing] can't be drawn
+         * off its window. With [laidOut] at 0 or more, only that many cards are children at first.
+         */
+        GridRecyclerView(Context context, int cards, boolean labels, boolean pictures, int failing, int laidOut) {
             super(context);
             for (int i = 0; i < cards; i++) {
                 FrameLayout card = new FrameLayout(context);
-                card.addView(new View(context), new FrameLayout.LayoutParams(CARD_W, CARD_H));
+                View face = i == failing ? new FailingImage(context, colorOf(i))
+                        : pictures ? imageView(context, colorOf(i), CARD_W, CARD_H) : new View(context);
+                card.addView(face, new FrameLayout.LayoutParams(CARD_W, CARD_H));
                 if (labels) card.setContentDescription("card " + i);
                 List<Integer> got = new ArrayList<>();
                 touches.add(got);
                 card.setOnTouchListener((view, event) -> got.add(event.getActionMasked()));
-                addView(card);
+                if (laidOut >= 0 && i >= laidOut) held.add(card);
+                else addView(card);
             }
         }
 
         int contentHeight() {
-            return (getChildCount() + 1) / 2 * CARD_H;
+            return (getChildCount() + held.size() + 1) / 2 * CARD_H;
+        }
+
+        /** Lays out each held card whose row the list now shows, there and then, as a RecyclerView fills while it scrolls. */
+        private void fill() {
+            while (!held.isEmpty() && getChildCount() / 2 * CARD_H - offset < getHeight()) {
+                View card = held.remove(0);
+                int i = getChildCount();
+                addViewInLayout(card, i, generateDefaultLayoutParams(), true);
+                card.measure(MeasureSpec.makeMeasureSpec(CARD_W, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(CARD_H, MeasureSpec.EXACTLY));
+                int left = i % 2 * CARD_W;
+                int top = i / 2 * CARD_H - offset;
+                card.layout(left, top, left + CARD_W, top + CARD_H);
+            }
         }
 
         @Override
@@ -173,6 +354,7 @@ public class SavedChainTest {
             int dy = Math.max(-offset, Math.min(y, contentHeight() - getHeight() - offset));
             offset += dy;
             for (int i = 0; i < getChildCount(); i++) getChildAt(i).offsetTopAndBottom(-dy);
+            fill();
         }
     }
 
@@ -181,6 +363,8 @@ public class SavedChainTest {
         forgetEarlierTouches();
         HookStatus.clear();
         SavedChain.resetForTests();
+        // A fresh process: the window list is read from this test's window manager, not an earlier test's.
+        AppLockForTests.disarm();
         RuntimeEnvironment.getApplication().registerActivityLifecycleCallbacks(screens);
         Settings.SAVED_VIDEOS_IN_ORDER.save(true);
     }
@@ -209,13 +393,29 @@ public class SavedChainTest {
         PauseForTests.resume();
         Settings.SAVED_VIDEOS_IN_ORDER.resetToDefault();
         Settings.SAVED_VIDEOS_STAY_ON_END.resetToDefault();
+        Settings.SAVED_POSTS_IN_ROW.resetToDefault();
         SavedChain.resetForTests();
         HookStatus.clear();
     }
 
     private void openSaved(int cards, boolean labels) {
+        openSaved(cards, labels, false, -1);
+    }
+
+    /** The same, each card showing an image of its own color with [pictures], and card [failing] not drawable off its window. */
+    private void openSaved(int cards, boolean labels, boolean pictures, int failing) {
         Intent intent = new Intent(RuntimeEnvironment.getApplication(), SavedPage.class)
-                .putExtra("cards", cards).putExtra("labels", labels);
+                .putExtra("cards", cards).putExtra("labels", labels).putExtra("pictures", pictures)
+                .putExtra("failing", failing);
+        pageController = Robolectric.buildActivity(SavedPage.class, intent).setup();
+        page = pageController.get();
+        idle(0);
+    }
+
+    /** Saved with [cards] cards of which only the first [laidOut] are children until a scroll reaches the rest. */
+    private void openLazySaved(int cards, int laidOut) {
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), SavedPage.class)
+                .putExtra("cards", cards).putExtra("labels", true).putExtra("laidOut", laidOut);
         pageController = Robolectric.buildActivity(SavedPage.class, intent).setup();
         page = pageController.get();
         idle(0);
@@ -248,9 +448,15 @@ public class SavedChainTest {
 
     /** The same, its touches read [reads] times each. */
     private ReelsViewer openViewer(String origin, int reads) {
+        return openViewer(origin, reads, false);
+    }
+
+    /** The same, showing its video in a TextureView when [video] is set. */
+    private ReelsViewer openViewer(String origin, int reads, boolean video) {
         pageController.pause();
         SavedChain.viewerOpening(origin);
-        Intent intent = new Intent(RuntimeEnvironment.getApplication(), ReelsViewer.class).putExtra("reads", reads);
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), ReelsViewer.class)
+                .putExtra("reads", reads).putExtra("video", video);
         ActivityController<ReelsViewer> viewer = Robolectric.buildActivity(ReelsViewer.class, intent).setup();
         viewer.windowFocusChanged(true);
         viewers.add(viewer);
@@ -268,6 +474,21 @@ public class SavedChainTest {
 
     private static void idle(long millis) {
         shadowOf(getMainLooper()).idleFor(Duration.ofMillis(millis));
+    }
+
+    /** A frame on [screen]: its layout settles and it's about to draw. */
+    private static void frame(Activity screen) {
+        idle(20);
+        screen.getWindow().getDecorView().getViewTreeObserver().dispatchOnPreDraw();
+    }
+
+    /** Whether [screen] is black over everything it draws. */
+    private static boolean black(Activity screen) {
+        return SettleCover.blackedOut(screen.getWindow().getDecorView());
+    }
+
+    private static boolean black(Dialog window) {
+        return SettleCover.blackedOut(window.getWindow().getDecorView());
     }
 
     private List<Integer> touchesOf(int index) {
@@ -307,10 +528,70 @@ public class SavedChainTest {
 
     private static final List<Integer> TAKEN = List.of(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL);
 
-    /** The black cover over the Saved page's content, or null when it's off. */
-    private View coverOnSaved() {
-        ViewGroup content = page.findViewById(android.R.id.content);
-        return content.getChildCount() > 1 ? content.getChildAt(content.getChildCount() - 1) : null;
+    /** Whether the Saved page is covered in black. */
+    private boolean savedCovered() {
+        return black(page);
+    }
+
+    /**
+     * Whether the middle of [screen]'s window comes out black when it draws, everything over its
+     * views included. Needs native graphics.
+     */
+    private static boolean drawsBlack(Activity screen) {
+        View decor = screen.getWindow().getDecorView();
+        Bitmap shot = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+        decor.draw(new Canvas(shot));
+        return shot.getPixel(decor.getWidth() / 2, decor.getHeight() / 4) == Color.BLACK;
+    }
+
+    /** The color at ([x], [y]) of the window whose top view is [root] as it draws, everything over its views included. Needs native graphics. */
+    private static int colorAt(View root, int x, int y) {
+        Bitmap shot = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(shot));
+        return shot.getPixel(x, y);
+    }
+
+    private static int middleColor(View root) {
+        return colorAt(root, root.getWidth() / 2, root.getHeight() / 2);
+    }
+
+    private static int middleColor(Activity screen) {
+        return middleColor(screen.getWindow().getDecorView());
+    }
+
+    private static int middleColor(Dialog window) {
+        return middleColor(window.getWindow().getDecorView());
+    }
+
+    /** A finger down on [root] at [fromY] and moved to [toY] in ten moves 16 ms apart, still down. Its down time. */
+    private static long hold(View root, float fromY, float toY) {
+        float x = root.getWidth() / 2f;
+        long down = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, fromY, 0);
+        root.dispatchTouchEvent(event);
+        event.recycle();
+        for (int i = 1; i <= 10; i++) {
+            event = MotionEvent.obtain(down, down + i * 16L, MotionEvent.ACTION_MOVE, x, fromY + (toY - fromY) * i / 10, 0);
+            root.dispatchTouchEvent(event);
+            event.recycle();
+        }
+        return down;
+    }
+
+    /** The finger [hold] put down lifting at [y]. */
+    private static void lift(View root, long down, float y) {
+        MotionEvent event = MotionEvent.obtain(down, down + 164, MotionEvent.ACTION_UP, root.getWidth() / 2f, y, 0);
+        root.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    /** The timeline line the chain logged last, or null. */
+    private static String timeline() {
+        String found = null;
+        for (ShadowLog.LogItem line : ShadowLog.getLogs()) {
+            if (line.msg != null && line.msg.contains("Saved videos in a row: timeline")) found = line.msg;
+        }
+        return found;
     }
 
     private ReelsViewer playing(int card) {
@@ -405,22 +686,45 @@ public class SavedChainTest {
 
         idle(SavedChain.SLIDE_MS + 50);
         assertTrue("a swipe up stayed in the viewer", viewer.isFinishing());
-        View cover = coverOnSaved();
-        assertNotNull("Saved showed between one saved video and the next", cover);
-        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, cover.getImportantForAccessibility());
+        assertTrue("Saved showed between one saved video and the next", savedCovered());
 
         backToSaved();
         idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
         assertEquals("the tap under the cover didn't reach card 2", TAP, touchesOf(2));
         assertTrue("card 0 was tapped", touchesOf(0).isEmpty());
         assertTrue(statusLine(), statusLine().contains(SavedChain.NEXT + " 1"));
-        assertNotNull("the cover came off before the next video opened", coverOnSaved());
+        assertTrue("the cover came off before the next video opened", savedCovered());
 
         openViewer(SAVED);
         assertEquals("the next chain's card", "card 2", SavedChain.chainForTests().card.label);
-        assertNotNull("the cover came off as the next video opened, before it drew", coverOnSaved());
+        assertTrue("the cover came off as the next video opened, before it drew", savedCovered());
         idle(SavedChain.UNCOVER_MS + 50);
-        assertNull("the cover stayed on Saved", coverOnSaved());
+        assertFalse("the cover stayed on Saved", savedCovered());
+    }
+
+    /**
+     * On the S22 the Saved grid showed for 80 ms as the chain's tap opened a saved post, and again
+     * as the post closed: Facebook laid its page back out over the black the chain had put after it
+     * (2026-11-22, a frame-by-frame recording). Whatever Facebook adds or moves, Saved stays black.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void savedStaysBlackWhenFacebookPutsItsPageBackOverTheCover() {
+        openSaved(6, true);
+        page.list.setBackgroundColor(Color.WHITE);
+        ReelsViewer viewer = playing(1);
+        swipe(viewer, 600, 300);
+        idle(SavedChain.SLIDE_MS + 50);
+        backToSaved();
+        idle(0);
+        assertTrue("Saved showed between one saved video and the next", drawsBlack(page));
+
+        ViewGroup content = page.findViewById(android.R.id.content);
+        View facebooks = content.getChildAt(0);
+        content.removeView(facebooks);
+        content.addView(facebooks);
+        idle(0);
+        assertTrue("Saved showed once Facebook put its page back on top", drawsBlack(page));
     }
 
     /**
@@ -481,7 +785,7 @@ public class SavedChainTest {
         assertEquals("the video didn't slide back", 0f, viewer.content().getTranslationY(), 0.5f);
         assertNotNull(SavedChain.chainForTests());
         assertFalse(SavedChain.chainForTests().moving);
-        assertNull(coverOnSaved());
+        assertFalse(savedCovered());
     }
 
     @Test
@@ -505,7 +809,7 @@ public class SavedChainTest {
         assertFalse("a swipe down on the first saved video left it", viewer.isFinishing());
         assertEquals(0f, viewer.content().getTranslationY(), 0.5f);
         assertNotNull(SavedChain.chainForTests());
-        assertNull(coverOnSaved());
+        assertFalse(savedCovered());
     }
 
     @Test
@@ -576,12 +880,12 @@ public class SavedChainTest {
         SavedChain.ended(player);
         idle(0);
         assertTrue("the last saved reel went on to Facebook's suggestions", viewer.isFinishing());
-        assertNotNull(coverOnSaved());
+        assertTrue(savedCovered());
 
         backToSaved();
         idle(SavedChain.SETTLE_MS + SavedChain.SCROLL_SETTLE_MS + SavedChain.PRESS_MS + 50);
         assertNull("the chain went on past the last card", SavedChain.chainForTests());
-        assertNull("Saved stayed covered with nothing to play", coverOnSaved());
+        assertFalse("Saved stayed covered with nothing to play", savedCovered());
         for (int card = 0; card < 6; card++) {
             assertTrue("card " + card + " was tapped after the last one", touchesOf(card).isEmpty());
         }
@@ -700,5 +1004,945 @@ public class SavedChainTest {
         assertNull(SavedChain.chainForTests());
         assertFalse(viewer.isFinishing());
         assertFalse("a chain that never ran counted a next card", statusLine().contains(SavedChain.NEXT));
+    }
+
+    /** A saved post's page: a screen a card opens over Saved that isn't the Reels viewer. */
+    public static final class PostPage extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            requestWindowFeature(Window.FEATURE_NO_TITLE);
+            setContentView(new FrameLayout(this));
+        }
+    }
+
+    /** A saved post's page opening over Saved, in front, with no Reels viewer saying where it's from. */
+    private ActivityController<PostPage> openPost() {
+        pageController.pause();
+        ActivityController<PostPage> post = Robolectric.buildActivity(PostPage.class).setup();
+        post.windowFocusChanged(true);
+        idle(0);
+        return post;
+    }
+
+    /** The post's page closing and Saved back in front. */
+    private void postClosed(ActivityController<PostPage> post) {
+        post.pause();
+        pageController.resume();
+        post.stop().destroy();
+    }
+
+    /** A chain on card 0 whose video ended, with Saved back and card 1 just tapped by the chain. */
+    private void chainTappedCardOne() {
+        openSaved(6, true);
+        playing(0);
+        SavedChain.ended(new Object());
+        idle(0);
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("card 1 wasn't tapped", TAP, touchesOf(1));
+        touchesOf(1).clear();
+    }
+
+    @Test
+    public void aPostTheChainOpenedIsClosedForTheCardAfterIt() {
+        chainTappedCardOne();
+        ActivityController<PostPage> post = openPost();
+        assertTrue("the post showed while the chain made sure it wasn't a video", black(post.get()));
+        idle(SavedChain.POST_CHECK_MS - 100);
+        assertFalse("the post closed before a slow video had its chance", post.get().isFinishing());
+        idle(200);
+        assertTrue("the chain stopped on a saved post", post.get().isFinishing());
+        SavedChain.Chain chain = SavedChain.chainForTests();
+        assertNotNull("closing the post ended the chain", chain);
+        assertEquals("the chain's card", "card 1", chain.card.label);
+        assertEquals(1, chain.postsSkipped);
+        assertTrue("Saved showed while the post closed", savedCovered());
+        assertTrue(statusLine(), statusLine().contains(SavedChain.POST_SKIPPED + " 1"));
+
+        postClosed(post);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the card after the post wasn't tapped", TAP, touchesOf(2));
+        for (int other : new int[]{0, 1, 3, 4, 5}) assertTrue("card " + other + " was tapped", touchesOf(other).isEmpty());
+
+        // Card 2 is a video: its viewer says it's from Saved, and the chain carries on from there.
+        ReelsViewer viewer = openViewer(SAVED);
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertFalse("a saved video was closed as a post", viewer.isFinishing());
+        assertEquals("card 2", SavedChain.chainForTests().card.label);
+        assertEquals("a video started the post count over", 0, SavedChain.chainForTests().postsSkipped);
+    }
+
+    @Test
+    public void aVideoThatSaysWhereItsFromLateStays() {
+        chainTappedCardOne();
+        ActivityController<PostPage> slow = openPost();
+        idle(SavedChain.POST_CHECK_MS / 2);
+        SavedChain.viewerOpening(SAVED);
+        idle(SavedChain.POST_CHECK_MS);
+        assertFalse("a slow saved video was closed as a post", slow.get().isFinishing());
+        assertNotNull(SavedChain.chainForTests());
+        assertFalse(SavedChain.chainForTests().moving);
+        assertFalse(statusLine().contains(SavedChain.POST_SKIPPED));
+    }
+
+    @Test
+    public void aPostOpenedByHandOrWithTheSwitchOffStays() {
+        openSaved(6, true);
+        press(1);
+        ActivityController<PostPage> mine = openPost();
+        idle(SavedChain.POST_CHECK_MS + 500);
+        assertFalse("a post the user opened was closed", mine.get().isFinishing());
+        assertNull(SavedChain.chainForTests());
+        postClosed(mine);
+
+        chainTappedCardOne();
+        Settings.SAVED_VIDEOS_IN_ORDER.save(false);
+        ActivityController<PostPage> off = openPost();
+        idle(SavedChain.POST_CHECK_MS + 500);
+        assertFalse("off, the chain closed a post", off.get().isFinishing());
+        assertFalse(statusLine().contains(SavedChain.POST_SKIPPED));
+    }
+
+    @Test
+    public void aRunOfPostsEndsTheChainOnTheLastOneAllowed() {
+        chainTappedCardOne();
+        SavedChain.Chain chain = null;
+        ActivityController<PostPage> post = openPost();
+        idle(SavedChain.POST_CHECK_MS + 100);
+        chain = SavedChain.chainForTests();
+        assertNotNull(chain);
+        // Pretend the chain already closed the most it may: the next post it opens stays.
+        chain.postsSkipped = SavedChain.MAX_POSTS_SKIPPED;
+        postClosed(post);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals(TAP, touchesOf(2));
+        ActivityController<PostPage> last = openPost();
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertFalse("the chain kept closing posts past its limit", last.get().isFinishing());
+        assertNull(SavedChain.chainForTests());
+        assertFalse("the post the chain left open stayed black", black(last.get()));
+    }
+
+    /**
+     * Facebook 588's saved post page: a window over the Saved page's own screen, with no screen of
+     * its own. As on the S22 (2026-11-22), a Back key handed to its views is swallowed with nothing
+     * closing, since Back reaches it through Android's back callbacks, which end in its own Back.
+     */
+    static final class PostWindow extends Dialog {
+        final boolean keepsBack;
+        int backs;
+        int escapes;
+
+        PostWindow(Activity page, boolean keepsBack) {
+            super(page);
+            this.keepsBack = keepsBack;
+        }
+
+        @Override
+        public boolean dispatchKeyEvent(KeyEvent event) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
+                // Android 14 and later: a dialog cancels on Escape.
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    escapes++;
+                    cancel();
+                }
+                return true;
+            }
+            return event.getKeyCode() == KeyEvent.KEYCODE_BACK || super.dispatchKeyEvent(event);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onBackPressed() {
+            backs++;
+            if (!keepsBack) super.onBackPressed();
+        }
+    }
+
+    /** A saved post opening as a window over Saved, which loses the focus to it. */
+    private PostWindow openPostWindow() {
+        return openPostWindow(false);
+    }
+
+    /**
+     * What Facebook 588 hands a dialog's window as its callback on the S22 (2026-11-22): a proxy
+     * whose handler passes each call on to the dialog it holds in a plain field.
+     */
+    static final class Forwarder implements InvocationHandler {
+        private final Object target;
+
+        Forwarder(Object target) {
+            this.target = target;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            try {
+                return method.invoke(target, args);
+            } catch (InvocationTargetException thrown) {
+                throw thrown.getCause();
+            }
+        }
+    }
+
+    private PostWindow openPostWindow(boolean keepsBack) {
+        PostWindow post = new PostWindow(page, keepsBack);
+        post.getWindow().setCallback((Window.Callback) Proxy.newProxyInstance(Window.Callback.class.getClassLoader(),
+                new Class<?>[]{Window.Callback.class}, new Forwarder(post)));
+        post.setContentView(new FrameLayout(page));
+        post.show();
+        pageController.windowFocusChanged(false);
+        idle(0);
+        return post;
+    }
+
+    @Test
+    public void aPostShownAsAWindowOverSavedGetsBackAndTheCardAfterItPlays() {
+        chainTappedCardOne();
+        PostWindow post = openPostWindow();
+        idle(50);
+        assertTrue("the post showed while the chain made sure it wasn't a video", black(post));
+        idle(SavedChain.POST_CHECK_MS - 150);
+        assertTrue("the post closed before a slow video had its chance", post.isShowing());
+        idle(200);
+        assertFalse("the chain stopped on a saved post shown over Saved", post.isShowing());
+        assertEquals("one Back", 1, post.backs);
+        SavedChain.Chain chain = SavedChain.chainForTests();
+        assertNotNull("closing the post ended the chain", chain);
+        assertEquals("card 1", chain.card.label);
+        assertEquals(1, chain.postsSkipped);
+        assertTrue(statusLine(), statusLine().contains(SavedChain.POST_SKIPPED + " 1"));
+
+        pageController.windowFocusChanged(true);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the card after the post wasn't tapped", TAP, touchesOf(2));
+        for (int other : new int[]{0, 1, 3, 4, 5}) assertTrue("card " + other + " was tapped", touchesOf(other).isEmpty());
+
+        ReelsViewer viewer = openViewer(SAVED);
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertFalse("a saved video was closed as a post", viewer.isFinishing());
+        assertEquals("card 2", SavedChain.chainForTests().card.label);
+    }
+
+    @Test
+    public void aPostWindowThatKeepsItsBackIsDismissedAndTheChainGoesOn() {
+        chainTappedCardOne();
+        PostWindow post = openPostWindow(true);
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertTrue("the post wasn't given its Back first", post.isShowing());
+        assertEquals(1, post.backs);
+        idle(SavedChain.SETTLE_MS);
+        assertFalse("a post that kept its Back stayed open", post.isShowing());
+
+        pageController.windowFocusChanged(true);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the card after the post wasn't tapped", TAP, touchesOf(2));
+    }
+
+    @Test
+    public void aPostWindowWhoseDialogCantBeReadGetsEscapeAndTheChainGoesOn() {
+        SavedChain.readWindows = false;
+        try {
+            chainTappedCardOne();
+            PostWindow post = openPostWindow();
+            idle(SavedChain.POST_CHECK_MS + 100);
+            assertFalse("a post window with no dialog to read stayed open", post.isShowing());
+            assertEquals(1, post.escapes);
+            assertEquals(0, post.backs);
+
+            pageController.windowFocusChanged(true);
+            idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+            assertEquals("the card after the post wasn't tapped", TAP, touchesOf(2));
+        } finally {
+            SavedChain.readWindows = true;
+        }
+    }
+
+    @Test
+    public void aWindowAlreadyOverSavedOrOpenedByHandStays() {
+        openSaved(6, true);
+        press(1);
+        PostWindow mine = openPostWindow();
+        idle(50);
+        assertFalse("a post the user opened went black", black(mine));
+        idle(SavedChain.TOUCH_WINDOW_MS + 500);
+        assertTrue("a post the user opened was closed", mine.isShowing());
+        assertNull(SavedChain.chainForTests());
+        mine.dismiss();
+        pageController.windowFocusChanged(true);
+
+        playing(0);
+        SavedChain.ended(new Object());
+        idle(0);
+        PostWindow early = new PostWindow(page, false);
+        early.setContentView(new FrameLayout(page));
+        early.show();
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + SavedChain.TOUCH_WINDOW_MS);
+        assertTrue("a window up before the chain's tap was closed", early.isShowing());
+        assertFalse("a window up before the chain's tap went black", black(early));
+        assertEquals(0, early.backs);
+        assertEquals(0, early.escapes);
+        assertFalse(statusLine().contains(SavedChain.POST_SKIPPED));
+    }
+
+    @Test
+    public void aWindowThatIsntThePostGetsItsBlackLiftedAndTheLastPostAllowedShows() {
+        chainTappedCardOne();
+        PostWindow other = openPostWindow();
+        idle(50);
+        assertTrue(black(other));
+        SavedChain.viewerOpening(SAVED); // A saved video after all.
+        idle(50);
+        assertTrue(other.isShowing());
+        assertFalse("a window over Saved stayed black once a saved video started", black(other));
+        other.dismiss();
+        idle(0);
+
+        SavedChain.Chain chain = SavedChain.chainForTests();
+        assertNotNull(chain);
+        chain.postsSkipped = SavedChain.MAX_POSTS_SKIPPED;
+        pageController.pause();
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), ReelsViewer.class);
+        ActivityController<ReelsViewer> viewer = Robolectric.buildActivity(ReelsViewer.class, intent).setup();
+        viewer.windowFocusChanged(true);
+        viewers.add(viewer);
+        SavedChain.bound(new Object());
+        idle(SavedChain.OPEN_GUARD_MS + 100);
+        SavedChain.ended(new Object());
+        idle(0);
+        backToSaved();
+        pageController.windowFocusChanged(true);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("card 2 wasn't tapped", TAP, touchesOf(2));
+        PostWindow last = openPostWindow();
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertTrue("the chain closed a post past its limit", last.isShowing());
+        assertFalse("the post the chain left open stayed black", black(last));
+    }
+
+    /** A saved post's content: what Facebook's views get of each touch, and whether it can still scroll down. */
+    static final class PostContent extends FrameLayout {
+        final List<Integer> touches = new ArrayList<>();
+        boolean scrollsDown;
+
+        PostContent(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            touches.add(event.getActionMasked());
+            return true;
+        }
+
+        @Override
+        public boolean canScrollVertically(int direction) {
+            return direction > 0 && scrollsDown;
+        }
+    }
+
+    /** A saved post window filling the screen, its content a {@link PostContent}. */
+    private PostWindow openFullPostWindow() {
+        PostWindow post = openPostWindow();
+        post.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        post.setContentView(new PostContent(page));
+        idle(0);
+        return post;
+    }
+
+    private static PostContent contentOf(PostWindow post) {
+        return (PostContent) ((ViewGroup) post.findViewById(android.R.id.content)).getChildAt(0);
+    }
+
+    /** A finger on [post]'s window from [fromY] to [toY], in ten moves 16 ms apart, as Android hands it to the window. */
+    private static void swipe(PostWindow post, float fromY, float toY) {
+        View decor = post.getWindow().getDecorView();
+        float x = decor.getWidth() / 2f;
+        long down = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, fromY, 0);
+        decor.dispatchTouchEvent(event);
+        event.recycle();
+        for (int i = 1; i <= 10; i++) {
+            event = MotionEvent.obtain(down, down + i * 16L, MotionEvent.ACTION_MOVE, x, fromY + (toY - fromY) * i / 10, 0);
+            decor.dispatchTouchEvent(event);
+            event.recycle();
+        }
+        event = MotionEvent.obtain(down, down + 164, MotionEvent.ACTION_UP, x, toY, 0);
+        decor.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    /** With Show saved posts in the row on, the chain on card 0 tapped card 1, and card 1's post stopped the row. */
+    private PostWindow postInTheRow() {
+        Settings.SAVED_POSTS_IN_ROW.save(true);
+        chainTappedCardOne();
+        PostWindow post = openFullPostWindow();
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertTrue("the post was closed", post.isShowing());
+        return post;
+    }
+
+    @Test
+    public void aSavedPostInTheRowStaysOnScreen() {
+        assertFalse("posts in the row start on", Settings.SAVED_POSTS_IN_ROW.defaultValue);
+        PostWindow post = postInTheRow();
+        idle(SavedChain.TOUCH_WINDOW_MS + 500);
+        assertTrue("a post in the row was closed", post.isShowing());
+        assertEquals("the post got a Back", 0, post.backs);
+        assertEquals(0, post.escapes);
+        assertFalse("the post stayed black", black(post));
+        assertFalse("Saved stayed covered", savedCovered());
+        assertNull("the chain didn't stop on the post", SavedChain.chainForTests());
+        for (int other = 0; other < 6; other++) assertTrue("card " + other + " was tapped", touchesOf(other).isEmpty());
+        assertTrue(statusLine(), statusLine().contains(SavedChain.POST_SHOWN + " 1"));
+        assertFalse(statusLine(), statusLine().contains(SavedChain.POST_SKIPPED));
+    }
+
+    @Test
+    public void aSwipeUpPastASavedPostSlidesItOffAndTheNextCardPlays() {
+        PostWindow post = postInTheRow();
+        View decor = post.getWindow().getDecorView();
+        assertTrue("the post window wasn't laid out", decor.getHeight() > 200);
+        swipe(post, decor.getHeight() * 0.7f, decor.getHeight() * 0.2f);
+        assertEquals("Facebook kept the swipe", TAKEN, contentOf(post).touches);
+        idle(SavedChain.SLIDE_MS + 50);
+        assertEquals("one Back closed the post", 1, post.backs);
+        assertFalse(post.isShowing());
+        assertTrue("Saved showed while the post closed", savedCovered());
+        SavedChain.Chain chain = SavedChain.chainForTests();
+        assertNotNull("the swipe started no chain", chain);
+        assertEquals("card 1", chain.card.label);
+
+        pageController.windowFocusChanged(true);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the card after the post wasn't tapped", TAP, touchesOf(2));
+        for (int other : new int[]{0, 1, 3, 4, 5}) assertTrue("card " + other + " was tapped", touchesOf(other).isEmpty());
+        ReelsViewer viewer = openViewer(SAVED);
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertFalse("the next saved video was closed", viewer.isFinishing());
+        assertEquals("card 2", SavedChain.chainForTests().card.label);
+    }
+
+    @Test
+    public void aSwipeDownPastASavedPostPlaysTheOneBefore() {
+        PostWindow post = postInTheRow();
+        View decor = post.getWindow().getDecorView();
+        swipe(post, decor.getHeight() * 0.2f, decor.getHeight() * 0.7f);
+        idle(SavedChain.SLIDE_MS + 50);
+        assertEquals(1, post.backs);
+        assertFalse(post.isShowing());
+        pageController.windowFocusChanged(true);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the card before the post wasn't tapped", TAP, touchesOf(0));
+        for (int other : new int[]{1, 2, 3, 4, 5}) assertTrue("card " + other + " was tapped", touchesOf(other).isEmpty());
+    }
+
+    @Test
+    public void aSavedPostThatStillScrollsKeepsTheSwipeAndAShortDragSlidesBack() {
+        PostWindow post = postInTheRow();
+        PostContent content = contentOf(post);
+        View decor = post.getWindow().getDecorView();
+        float height = decor.getHeight();
+        content.scrollsDown = true;
+        swipe(post, height * 0.7f, height * 0.2f);
+        assertEquals("the post's own scroll lost the swipe", MotionEvent.ACTION_UP,
+                (int) content.touches.get(content.touches.size() - 1));
+        assertFalse(content.touches.contains(MotionEvent.ACTION_CANCEL));
+        idle(SavedChain.SLIDE_MS + SavedChain.SETTLE_MS + 100);
+        assertTrue("a swipe the post could still scroll closed it", post.isShowing());
+        assertEquals(0, post.backs);
+
+        content.scrollsDown = false;
+        content.touches.clear();
+        // Under an eighth of the screen, slowly: not a swipe.
+        View moved = post.findViewById(android.R.id.content);
+        long down = SystemClock.uptimeMillis();
+        float x = decor.getWidth() / 2f;
+        float from = height * 0.6f;
+        float to = from - height * SavedChain.SWIPE_SHARE * 0.5f;
+        MotionEvent event = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, from, 0);
+        decor.dispatchTouchEvent(event);
+        event.recycle();
+        for (int i = 1; i <= 10; i++) {
+            event = MotionEvent.obtain(down, down + i * 100L, MotionEvent.ACTION_MOVE, x, from + (to - from) * i / 10, 0);
+            decor.dispatchTouchEvent(event);
+            event.recycle();
+        }
+        assertTrue("the post didn't follow the finger", moved.getTranslationY() < 0);
+        event = MotionEvent.obtain(down, down + 1300, MotionEvent.ACTION_UP, x, to, 0);
+        decor.dispatchTouchEvent(event);
+        event.recycle();
+        idle(SavedChain.SLIDE_MS + SavedChain.SETTLE_MS + 100);
+        assertTrue("a short drag closed the post", post.isShowing());
+        assertEquals(0, post.backs);
+        assertEquals("the post didn't slide back", 0f, moved.getTranslationY(), 0.5f);
+        for (int other = 0; other < 6; other++) assertTrue("card " + other + " was tapped", touchesOf(other).isEmpty());
+    }
+
+    @Test
+    public void withPostsInTheRowOffASwipeOnAPostIsFacebooks() {
+        PostWindow post = postInTheRow();
+        Settings.SAVED_POSTS_IN_ROW.save(false);
+        View decor = post.getWindow().getDecorView();
+        swipe(post, decor.getHeight() * 0.7f, decor.getHeight() * 0.2f);
+        idle(SavedChain.SLIDE_MS + SavedChain.SETTLE_MS + 100);
+        assertTrue(post.isShowing());
+        assertEquals(0, post.backs);
+        assertFalse(contentOf(post).touches.contains(MotionEvent.ACTION_CANCEL));
+    }
+
+    @Test
+    public void theNextVideoStaysBlackUntilFacebookMovesItIntoPlace() {
+        openSaved(6, true);
+        playing(0);
+        assertFalse("a video opened by hand went black", black(viewers.get(0).get()));
+        SavedChain.ended(new Object());
+        idle(0);
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        assertTrue("the next video showed before Facebook moved it into place", black(next));
+        idle(SettleCover.HOLD_MS - 200);
+        frame(next);
+        assertTrue("the next video showed before Facebook moved it into place", black(next));
+        next.fill();
+        frame(next);
+        assertTrue("the next video showed as Facebook moved it", black(next));
+        idle(SettleCover.MOVED_HOLD_MS + 50);
+        frame(next);
+        assertFalse("the next video stayed black once in place", black(next));
+    }
+
+    /**
+     * On the S22 the black came off as Facebook first laid the video out again, still fitted under
+     * the status bar, so the jump to the full screen showed after all (2026-11-22, two frames of
+     * it). Each move starts a short hold over, so the video shows only once it stops moving.
+     */
+    @Test
+    public void eachMoveStartsTheHoldOverSoTheNextVideoShowsOnceItStopsMoving() {
+        chainTappedCardOne();
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        idle(SettleCover.HOLD_MS - 300);
+        next.refit();
+        frame(next);
+        assertTrue("the next video showed as Facebook moved it", black(next));
+        idle(SettleCover.MOVED_HOLD_MS - 100);
+        frame(next);
+        assertTrue("the next video showed between two of Facebook's layouts", black(next));
+        next.fill();
+        frame(next);
+        idle(SettleCover.MOVED_HOLD_MS - 100);
+        frame(next);
+        assertTrue("the hold didn't start over at the second move", black(next));
+        idle(150);
+        frame(next);
+        assertFalse("the next video stayed black once it stopped moving", black(next));
+    }
+
+    /**
+     * On the S22 the full-screen video's top sits a pixel below the window's (2026-11-22, 1185x2105
+     * at -52,1), so where it lands can't tell that it's in place, and every saved video waited out
+     * the long hold. It shows a short hold after Facebook's last move instead.
+     */
+    @Test
+    public void aVideoFacebookMovedShowsShortlyAfterItsLastMove() {
+        chainTappedCardOne();
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        idle(250);
+        next.cropToFill();
+        frame(next);
+        idle(SettleCover.MOVED_HOLD_MS + 50);
+        frame(next);
+        assertFalse("the next video waited out the long hold after Facebook moved it", black(next));
+    }
+
+    @Test
+    public void aNextVideoFacebookLeavesWhereItIsShowsAfterAShortHold() {
+        chainTappedCardOne();
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        assertTrue(black(next));
+        idle(SettleCover.HOLD_MS + 50);
+        assertFalse("a video Facebook never moved stayed black", black(next));
+    }
+
+    @Test
+    public void aNextScreenWithNoVideoShowsAfterTheLongestWait() {
+        chainTappedCardOne();
+        ReelsViewer next = openViewer(SAVED);
+        frame(next);
+        assertTrue(black(next));
+        idle(SettleCover.MAX_MS - 300);
+        frame(next);
+        assertTrue(black(next));
+        idle(300);
+        assertFalse("a screen with no video stayed black", black(next));
+    }
+
+    /** A card [width] x [height] laid out on its own, showing [image]. */
+    private static FrameLayout cardShowing(View image, int width, int height) {
+        FrameLayout card = new FrameLayout(RuntimeEnvironment.getApplication());
+        card.addView(image, new FrameLayout.LayoutParams(width, height));
+        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        card.layout(0, 0, width, height);
+        return card;
+    }
+
+    /** #404, 2026-11-26: the next saved video's picture shows while it opens, so a card's picture is kept, small. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aCardsPictureIsAtMostHalfTheScreenWideAndKeepsItsColors() {
+        int half = RuntimeEnvironment.getApplication().getResources().getDisplayMetrics().widthPixels / 2;
+        int width = half + 120;
+        FrameLayout card = cardShowing(imageView(RuntimeEnvironment.getApplication(), Color.RED, width, 240), width, 240);
+        Bitmap picture = SavedPictures.snapshot(card);
+        assertNotNull("a card with an image gave no picture", picture);
+        assertTrue("the picture is " + picture.getWidth() + " wide, over half the screen's width " + half,
+                picture.getWidth() <= half);
+        assertEquals("the picture's middle", Color.RED, picture.getPixel(picture.getWidth() / 2, picture.getHeight() / 2));
+
+        // An image a plain canvas refuses, as a hardware bitmap is refused, is drawn through a recorded picture.
+        FrameLayout gpu = cardShowing(new GpuImage(RuntimeEnvironment.getApplication(), Color.BLUE, width, 240), width, 240);
+        Bitmap recorded = SavedPictures.snapshot(gpu);
+        assertNotNull("an image kept on the GPU gave no picture", recorded);
+        assertEquals(Color.BLUE, recorded.getPixel(recorded.getWidth() / 2, recorded.getHeight() / 2));
+    }
+
+    /**
+     * #404, S22 2026-11-29: a Saved card shows its reel's 9:16 picture cropped to the card's 3:4, and
+     * that crop filling the screen came out about a third bigger than the video that took its place.
+     * The picture is the card's whole image, at the image's own shape.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aCardsPictureIsItsWholeImageWhenTheCardCropsIt() {
+        Bitmap tall = Bitmap.createBitmap(90, 160, Bitmap.Config.ARGB_8888);
+        tall.eraseColor(Color.BLUE);
+        for (int x = 0; x < 90; x++) {
+            for (int y = 0; y < 20; y++) tall.setPixel(x, y, Color.RED);
+            for (int y = 140; y < 160; y++) tall.setPixel(x, y, Color.GREEN);
+        }
+        ImageView image = new ImageView(RuntimeEnvironment.getApplication());
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImageBitmap(tall);
+        Bitmap picture = SavedPictures.snapshot(cardShowing(image, 90, 120));
+        assertNotNull("a card cropping its image gave no picture", picture);
+        assertEquals("the picture isn't the image's own shape", 90 / 160f,
+                picture.getWidth() / (float) picture.getHeight(), 0.02f);
+        assertEquals("the image's top, which the card crops off, isn't in the picture", Color.RED,
+                picture.getPixel(picture.getWidth() / 2, 2));
+        assertEquals("the image's bottom, which the card crops off, isn't in the picture", Color.GREEN,
+                picture.getPixel(picture.getWidth() / 2, picture.getHeight() - 3));
+    }
+
+    /**
+     * #404, S22 2026-11-29: the covers filled the whole window with the picture while Facebook plays
+     * a reel in its own place (above the comment bar), so the picture sat lower and bigger than the
+     * video after it. The covers draw it where the video played, black around it.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theCoversDrawThePictureWhereTheVideoPlayed() {
+        openSaved(6, true, true, -1);
+        press(1);
+        ReelsViewer viewer = openViewer(SAVED, 1, true);
+        SavedChain.bound(new Object());
+        idle(SavedChain.OPEN_GUARD_MS + 100);
+        viewer.band(100, 300);
+        frame(viewer);
+        int[] band = new int[2];
+        viewer.holder.getLocationInWindow(band);
+        SavedChain.ended(new Object());
+        idle(0);
+        assertTrue(viewer.isFinishing());
+        assertTrue(savedCovered());
+        View decor = page.getWindow().getDecorView();
+        int x = decor.getWidth() / 2;
+        assertEquals("card 2's picture isn't where the video played", colorOf(2), colorAt(decor, x, band[1] + 150));
+        assertEquals("the picture spilled above where the video played", Color.BLACK, colorAt(decor, x, band[1] - 20));
+        assertEquals("the picture spilled below where the video played", Color.BLACK, colorAt(decor, x, band[1] + 320));
+    }
+
+    /**
+     * #404, S22 2026-11-29: back on Saved after the last card, the cover stayed 350 to 600 ms while
+     * the chain waited for Saved to settle and looked for a card after it. With that card whole on
+     * screen and list to spare below it, nothing further can be a card, so Saved shows at once.
+     */
+    @Test
+    public void savedShowsAtOnceAfterTheLastCardWithRoomBelowIt() {
+        openSaved(6, true);
+        press(5);
+        openViewer(SAVED);
+        Object player = new Object();
+        SavedChain.bound(player);
+        idle(SavedChain.OPEN_GUARD_MS + 100);
+        SavedChain.ended(player);
+        idle(0);
+        assertTrue(savedCovered());
+
+        backToSaved();
+        idle(0);
+        assertNull("the chain waited to look for a card after the last one", SavedChain.chainForTests());
+        assertFalse("Saved stayed covered after the last card", savedCovered());
+    }
+
+    /**
+     * #404, S22 2026-11-29: the last saved card sat partly below the screen's edge, so the chain
+     * waited for Saved to settle, scrolled to look for a card after it and waited again, 710 ms of
+     * black. A list lays out what comes next as it scrolls, so the look happens as Saved comes back.
+     */
+    @Test
+    public void savedShowsAtOnceAfterALastCardCutByTheScreensEdge() {
+        openSaved(10, true);
+        page.list.scrollBy(0, 140);
+        assertTrue("the test's list can't scroll", page.list.canScrollVertically(1));
+        Rect shown = new Rect();
+        assertTrue(card(9).getGlobalVisibleRect(shown));
+        assertTrue("the last card isn't cut by the list's edge", shown.height() < CARD_H);
+        press(9);
+        openViewer(SAVED);
+        Object player = new Object();
+        SavedChain.bound(player);
+        idle(SavedChain.OPEN_GUARD_MS + 100);
+        SavedChain.ended(player);
+        idle(0);
+        assertTrue(savedCovered());
+
+        backToSaved();
+        idle(0);
+        assertNull("the chain waited to look for a card after the last one", SavedChain.chainForTests());
+        assertFalse("Saved stayed covered after the last card", savedCovered());
+        for (int card = 0; card < 10; card++) {
+            assertTrue("card " + card + " was tapped after the last one", touchesOf(card).isEmpty());
+        }
+    }
+
+    /** That look finds a card the list lays out only once it scrolls, and the chain goes on to it, still covered. */
+    @Test
+    public void aCardLaidOutOnlyByTheScrollStillPlaysNext() {
+        openLazySaved(10, 8);
+        assertEquals(8, page.list.getChildCount());
+        press(7);
+        openViewer(SAVED);
+        Object player = new Object();
+        SavedChain.bound(player);
+        idle(SavedChain.OPEN_GUARD_MS + 100);
+        SavedChain.ended(player);
+        idle(0);
+
+        backToSaved();
+        idle(0);
+        assertNotNull("the chain ended with a card still to come", SavedChain.chainForTests());
+        assertTrue("Saved showed before the next card played", savedCovered());
+        idle(SavedChain.SETTLE_MS + SavedChain.SCROLL_SETTLE_MS * SavedChain.MAX_SCROLLS + SavedChain.PRESS_MS + 50);
+        assertEquals("card 8, laid out by the scroll, wasn't tapped", TAP, touchesOf(8));
+        assertTrue("card 9 was tapped", touchesOf(9).isEmpty());
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aCardThatCantBeDrawnOrShowsOnlyOneColorGivesNoPicture() {
+        FrameLayout failing = cardShowing(new FailingImage(RuntimeEnvironment.getApplication(), Color.RED), CARD_W * 2, CARD_H * 2);
+        assertNull("a card that failed to draw gave a picture", SavedPictures.snapshot(failing));
+        View placeholder = new View(RuntimeEnvironment.getApplication());
+        placeholder.setBackgroundColor(Color.LTGRAY);
+        assertNull("a card whose image hasn't loaded gave a picture", SavedPictures.snapshot(cardShowing(placeholder, CARD_W, CARD_H)));
+        assertNull(SavedPictures.snapshot(null));
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theCoversShowTheNextSavedVideosPictureUntilItShows() {
+        openSaved(6, true, true, -1);
+        ReelsViewer viewer = playing(1);
+        SavedChain.ended(new Object());
+        idle(0);
+        assertTrue(viewer.isFinishing());
+        assertTrue(savedCovered());
+        assertEquals("Saved's cover isn't card 2's picture", colorOf(2), middleColor(page));
+
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("card 2 wasn't tapped", TAP, touchesOf(2));
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        assertTrue(black(next));
+        assertEquals("the next video's cover isn't its picture", colorOf(2), middleColor(next));
+        idle(SettleCover.HOLD_MS + 50);
+        frame(next);
+        assertFalse("the next video stayed covered", black(next));
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void withNoPictureTheCoversStayPlainBlack() {
+        openSaved(6, true);
+        playing(1);
+        SavedChain.ended(new Object());
+        idle(0);
+        assertTrue(savedCovered());
+        assertEquals("a card with no image put something on Saved's cover", Color.BLACK, middleColor(page));
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        assertTrue(black(next));
+        assertEquals(Color.BLACK, middleColor(next));
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aCardThatFailsToDrawLeavesTheCoversBlackAndTheChainGoesOn() {
+        openSaved(6, true, true, 2);
+        playing(1);
+        SavedChain.ended(new Object());
+        idle(0);
+        assertTrue(savedCovered());
+        assertEquals("a card that failed to draw put something on Saved's cover", Color.BLACK, middleColor(page));
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the chain stopped at a card that failed to draw", TAP, touchesOf(2));
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        assertTrue(black(next));
+        assertEquals(Color.BLACK, middleColor(next));
+    }
+
+    /**
+     * A swipe up slides card 3's picture in from the bottom as card 2's video goes off the top, and a
+     * swipe down on card 3 then slides card 2's in from the top: the pictures follow the chain's order,
+     * the one at the chain's start and the ones it takes as it taps each card.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aSwipeSlidesTheNextPictureInAndTheOneBeforeOnTheWayBack() {
+        openSaved(6, true, true, -1);
+        ReelsViewer viewer = playing(2);
+        View decor = viewer.getWindow().getDecorView();
+        long down = hold(decor, 600, 300);
+        assertEquals("the video didn't follow the finger", -300f, viewer.content().getTranslationY(), 0.5f);
+        assertEquals("card 3's picture didn't come in under the video", colorOf(3),
+                colorAt(decor, decor.getWidth() / 2, decor.getHeight() - 20));
+        lift(decor, down, 300);
+        idle(SavedChain.SLIDE_MS + 50);
+        assertTrue("a swipe up stayed in the viewer", viewer.isFinishing());
+        assertEquals("the swipe didn't end on card 3's picture", colorOf(3), middleColor(decor));
+        assertEquals("Saved's cover isn't card 3's picture", colorOf(3), middleColor(page));
+
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("card 3 wasn't tapped", TAP, touchesOf(3));
+        touchesOf(3).clear();
+        ReelsViewer next = openViewer(SAVED, 1, true);
+        frame(next);
+        idle(SettleCover.HOLD_MS + 50);
+        assertFalse(black(next));
+
+        View nextDecor = next.getWindow().getDecorView();
+        long again = hold(nextDecor, 300, 600);
+        assertEquals("card 2's picture didn't come in over the video", colorOf(2), colorAt(nextDecor, nextDecor.getWidth() / 2, 20));
+        lift(nextDecor, again, 600);
+        idle(SavedChain.SLIDE_MS + 50);
+        assertTrue("a swipe down stayed in the viewer", next.isFinishing());
+        assertEquals("Saved's cover isn't card 2's picture", colorOf(2), middleColor(page));
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the card before wasn't tapped", TAP, touchesOf(2));
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aSavedPostGetsItsPictureAndASwipePastItSlidesTheNextOneIn() {
+        Settings.SAVED_POSTS_IN_ROW.save(true);
+        openSaved(6, true, true, -1);
+        playing(0);
+        SavedChain.ended(new Object());
+        idle(0);
+        assertEquals("Saved's cover isn't card 1's picture", colorOf(1), middleColor(page));
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals(TAP, touchesOf(1));
+        touchesOf(1).clear();
+        PostWindow post = openFullPostWindow();
+        idle(20);
+        assertTrue(black(post));
+        assertEquals("the post's cover isn't its card's picture", colorOf(1), middleColor(post));
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertTrue("the post in the row was closed", post.isShowing());
+        assertFalse(black(post));
+
+        View decor = post.getWindow().getDecorView();
+        float height = decor.getHeight();
+        long down = hold(decor, height * 0.7f, height * 0.2f);
+        assertEquals("card 2's picture didn't come in under the post", colorOf(2),
+                colorAt(decor, decor.getWidth() / 2, decor.getHeight() - 20));
+        lift(decor, down, height * 0.2f);
+        idle(SavedChain.SLIDE_MS + 50);
+        assertFalse(post.isShowing());
+        assertEquals("Saved's cover isn't card 2's picture after the swipe past the post", colorOf(2), middleColor(page));
+        pageController.windowFocusChanged(true);
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals("the card after the post wasn't tapped", TAP, touchesOf(2));
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aSkippedPostsCoverMovesOnToThePictureOfTheCardAfterIt() {
+        openSaved(6, true, true, -1);
+        playing(0);
+        SavedChain.ended(new Object());
+        idle(0);
+        backToSaved();
+        idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+        assertEquals(TAP, touchesOf(1));
+        PostWindow post = openFullPostWindow();
+        idle(20);
+        assertEquals("the post's cover isn't its card's picture", colorOf(1), middleColor(post));
+        idle(SavedChain.POST_CHECK_MS + 100);
+        assertFalse("the post wasn't skipped", post.isShowing());
+        assertTrue(savedCovered());
+        assertEquals("Saved's cover didn't move on to card 2's picture", colorOf(2), middleColor(page));
+    }
+
+    /** The device pass reads this line to see where the time between two saved videos goes. */
+    @Test
+    public void eachRevealLogsHowLongEachStepTook() {
+        BaseSettings.DEBUG.save(true);
+        ShadowLog.clear();
+        try {
+            openSaved(6, true);
+            ReelsViewer viewer = playing(1);
+            swipe(viewer, 600, 300);
+            idle(SavedChain.SLIDE_MS + 50);
+            backToSaved();
+            idle(SavedChain.SETTLE_MS + SavedChain.PRESS_MS + 50);
+            ReelsViewer next = openViewer(SAVED, 1, true);
+            frame(next);
+            assertNull("a timeline was logged before the next video showed", timeline());
+            idle(SettleCover.HOLD_MS + 50);
+            assertFalse(black(next));
+            String line = timeline();
+            assertNotNull("no timeline was logged as the next video showed", line);
+            Matcher closed = Pattern.compile("^Saved videos in a row: timeline after a swipe up: viewer closed \\+(\\d+) ms, ")
+                    .matcher(line);
+            assertTrue(line, closed.find());
+            long closedAt = Long.parseLong(closed.group(1));
+            // The viewer closes once the video has slid off, within the idle that follows the swipe.
+            assertTrue(line, closedAt >= SavedChain.SLIDE_MS && closedAt < SavedChain.SLIDE_MS + 50);
+            int back = line.indexOf(", Saved back +");
+            int tapped = line.indexOf(", next card tapped +");
+            int created = line.indexOf(", next screen created +");
+            int revealed = line.indexOf(", revealed +");
+            assertTrue(line, back > 0 && tapped > back && created > tapped && revealed > created);
+            assertTrue(line, line.endsWith(" ms (after it held its place), over black"));
+        } finally {
+            BaseSettings.DEBUG.resetToDefault();
+        }
     }
 }

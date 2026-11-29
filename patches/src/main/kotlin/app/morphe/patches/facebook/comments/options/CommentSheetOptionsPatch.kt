@@ -10,7 +10,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLa
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.facebook.comments.summaries.POST_SOCKET
@@ -35,8 +35,8 @@ import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.ControlFlow
 import app.morphe.util.RegisterLiveness
 import app.morphe.util.classDefForEachReferencing
+import app.morphe.util.executeBytecode
 import app.morphe.util.namedRegisters
-import app.morphe.util.readsAfter
 import app.morphe.util.writersReaching
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -155,12 +155,6 @@ internal const val COMMENT_SECTION = "CommentSection"
 /** The state update a tap on View replies sends the comment section, named where it's sent. */
 internal const val EXPAND_REPLIES = "updateState:CommentSection.expandReplySection"
 
-/**
- * The name an open reply thread's section gives itself in its constructor. Once its replies are
- * fetched, it builds a [COMMENT_LIST] over them.
- */
-internal const val EXPANDED_REPLIES = "ExpandedReplySection"
-
 /** The name the list of a post's comments, or of a thread's replies, gives itself in its constructor. */
 internal const val COMMENT_LIST = "CommentListSection"
 
@@ -193,7 +187,7 @@ internal const val HOLDS_COMMENT_REPLY = "$COMMENT_SHEET_OPTIONS->holdsCommentRe
 internal const val SKIP_PICKER = "$COMMENT_SHEET_OPTIONS->skipReactionPicker()Z"
 internal const val OPEN_REPLY_THREADS = "$COMMENT_SHEET_OPTIONS->openReplyThreads(Z)Z"
 internal const val HIDES_COMMENT = "$COMMENT_SHEET_OPTIONS->hidesComment(Ljava/lang/Object;)Z"
-internal const val LOAD_WHOLE_REPLY_THREADS = "$COMMENT_SHEET_OPTIONS->loadWholeReplyThreads(Z)Z"
+internal const val LOAD_REST_OF_THREAD = "$COMMENT_SHEET_OPTIONS->loadRestOfThread(Ljava/lang/Object;)V"
 internal const val VIEW_MORE_REPLIES_TEXT_ONLY = "$COMMENT_SHEET_OPTIONS->viewMoreRepliesTextOnly(Z)Z"
 internal const val DRAWS_HIDE_REPLIES_ROW =
     "$COMMENT_SHEET_OPTIONS->drawsHideRepliesRow(ZZLjava/util/Collection;Ljava/lang/Object;)Z"
@@ -245,6 +239,13 @@ internal const val GRAPHQL_COMMENT = "Lcom/facebook/graphql/model/GraphQLComment
  * resource (0x7f1413dc read through `LX/02Hq;->A08`), so its constant, [VIEWER_GIF_ACTION] (`A02`
  * there), picks it out, and the children go to `LX/01U2;->A00`, which still skips a missing one.
  *
+ * Plain emoji in comments and Hide stickers in comments (#624) answer the same button check for
+ * the sticker and avatar buttons, and reach into the drawer the sticker and GIF buttons open:
+ * [plainCommentEmoji] has the detail.
+ *
+ * Hide the live video comment bar (#537): a live video's player has its own bar, built by views
+ * rather than Litho; LiveCommentBar.kt finds it and hands it to the extension as it's built.
+ *
  * Hide the video comment box (#213): those buttons are only the box's inner row. The whole bar is
  * another component, the one class naming [VIDEO_COMMENT_BAR] that builds the row's class (583
  * `LX/98j;`, whose `A0G` builds `LX/ALy`). First thing in its render the extension is asked, and
@@ -262,6 +263,17 @@ internal const val GRAPHQL_COMMENT = "Lcom/facebook/graphql/model/GraphQLComment
  *
  * Hide the comment box (#479) rides the same call: while its switch is on, the extension makes the
  * box gone and keeps it gone before each frame of its window, whatever background it set.
+ *
+ * Keep the keyboard closed when comments open (#594): the params comments open with carry
+ * Facebook's pick of whether the keyboard comes up as they first load, and whether a post with no
+ * comments yet skips the keyboard Facebook raises there once they've loaded. CommentKeyboard.kt
+ * finds both flags and hands the extension their values as the params are built; a build where
+ * they can't be found keeps the rest of the patch, with a warning saying what the switch won't do.
+ *
+ * Post text doesn't open comments (#594): every tap that opens a feed post's comments goes through
+ * one launcher, handed params that say what was tapped. CommentTextTap.kt finds it and asks the
+ * extension first thing, so a tap on the post's text opens nothing while the Comment button still
+ * opens comments. A build without the launcher warns and keeps the rest.
  *
  * Hide related groups: what comes after a post's comments is drawn through another socket, the one
  * that names itself [BOTTOM_SOCKET] in the two comment surfaces' methods going through its plugins
@@ -331,17 +343,17 @@ internal const val GRAPHQL_COMMENT = "Lcom/facebook/graphql/model/GraphQLComment
  * initial-state method returns, the extension is handed the flag and its answer is written back, so
  * with the switch on every comment starts the way a tap on View replies leaves it.
  *
- * Load whole reply threads (#140): once an open thread's replies are fetched, the section that
- * names itself [EXPANDED_REPLIES] (582 `LX/BEb;->A2G`) builds a [COMMENT_LIST] over them and writes
- * one boolean of it, false (582 `LX/A4r;->A0Q`). That flag is whether the list pages on by itself:
- * true, its paginated section loads the next page each time the end of the list comes into view,
- * the way Facebook's own comment lists do, and the View more replies pager isn't drawn; false, the
- * pager is drawn and each tap on it loads one more page. The extension is handed the flag just
- * before it's written, and while the switch is on its answer is true, so the rest of a thread loads
- * as it's scrolled with no further taps. It loads a page at a time, as far as the reader scrolls,
- * so a thread with thousands of replies can't hold the sheet up. 585 (`LX/0A8U;->A0p` writing
- * `LX/0A8C;->A0W` on arm64) still writes false, copied from a high register right before the write
- * (`const/16 v17, 0` near the top, `move/from16 v1, v17`), so the same finder and hook hold.
+ * Load whole reply threads (#140, #536): an open thread's replies sit in a [COMMENT_LIST] that
+ * draws the View more replies pager under them, the one with the down arrow (588 `LX/0Eay`), while
+ * there's another page. The pager keeps the page's loader in a field, a lambda that names its
+ * captures (588 `LX/0VmA`: `$paginableList`, `$depth`), and a tap on the pager runs it. The list
+ * also has a flag for paging on by itself as its end comes into view (588 `LX/0Do0;->A0W`), which
+ * the thread writes false. Up to 0.24.0 the switch turned that flag true, but on 588 a reply list
+ * with it true drops the pager and never loads its next page, so a thread stopped after its first
+ * page with nothing to tap (#536). Now the flag stays Facebook's and the extension is handed the
+ * pager first thing in its render, which Facebook runs as the pager is laid out near the screen.
+ * While the switch is on it runs the pager's loader once per page, the way a tap would, so the rest
+ * of a thread follows as it's scrolled, a page at a time and only as far as the reader goes.
  *
  * Tap anywhere on View more replies (#219): the row's render names [VIEW_MORE_REPLIES] (584
  * `LX/BbN;->render`). It reads one server-set boolean (584 `LX/4EB;->A09` into v16) and builds its
@@ -391,6 +403,12 @@ internal const val GRAPHQL_COMMENT = "Lcom/facebook/graphql/model/GraphQLComment
  * equality methods ([commentFilter] has the detail). A build where they don't fit keeps the rest of
  * the patch, with that switch doing nothing and a warning saying why.
  *
+ * What a held comment offers (#607): the glimpse a held comment opens takes each option, and its
+ * row of reactions, through hooks of their own, and a comment left with nothing doesn't open the
+ * older comment sheet instead ([holdHeldCommentParts] has the detail). Where an account gets that
+ * older sheet in place of the glimpse, its plugin rows, its own rows and its reaction row go through
+ * hooks of their own too ([holdHeldCommentSheet]).
+ *
  * Hide who is typing in comments (#170), Hide the new comments pop-up (#185) and Show every reaction
  * on comments (#241) are nameless patches this one carries, [incomingCommentTypingPatch],
  * [newCommentsPillPatch] and [commentReactionRowPatch].
@@ -398,19 +416,19 @@ internal const val GRAPHQL_COMMENT = "Lcom/facebook/graphql/model/GraphQLComment
  * In the default selection with every switch off, so nothing changes until one is turned on.
  */
 @Suppress("unused")
-val commentSheetOptionsPatch = bytecodePatch(
+val commentSheetOptionsPatch = patch(
     // The README table check reads this literal; PATCH carries the same text for the messages.
     name = "Comment sheet options",
     description = "Small fixes for comments. Stop a long press on Like from opening reactions, hide the GIF and " +
-        "sticker buttons, show every reply without tapping View replies, load a whole reply thread as you " +
-        "scroll, close an open reply thread with a Hide replies button, open more replies with a tap anywhere on their row, hide the comments under feed posts, hide the thumbs-down on comments or turn it into a Block button, put Block on reaction lists, hide Like on comments, hide Reply on comments, hide badges like Top fan on comments, hide Related groups under group posts, hide comments with shop links or your words, show only the comments a search matches, hide who is typing and the new comments pop-up, keep every reaction beside a comment's count, hide the emoji row over the comment box, hide the line over the comment box, and hide the comment box under full-screen videos. Starts off. Turn on the parts you want in " +
+        "sticker buttons, have the sticker button open plain emoji, keep stickers out of the comment box, show every reply without tapping View replies, load a whole reply thread as you " +
+        "scroll, close an open reply thread with a Hide replies button, open more replies with a tap anywhere on their row, hide the comments under feed posts, hide the thumbs-down on comments or turn it into a Block button, put Block on reaction lists, hide Like on comments, hide Reply on comments, hide badges like Top fan on comments, hide Related groups under group posts, hide comments with shop links or your words, show only the comments a search matches, hide who is typing and the new comments pop-up, keep every reaction beside a comment's count, hide the emoji row over the comment box, keep the keyboard closed when comments open, stop a tap on a post's text from opening its comments, hide the reactions, Reply, Copy, Report and Hide comment a held comment offers, hide the line over the comment box, hide the comment box under full-screen videos, and hide the comment box and reactions along the bottom of live videos. Starts off. Turn on the parts you want in " +
         "Hushfacebook settings > Comments and writing.",
 ) {
     category("Comments")
     dependsOn(settingsPatch, facebookExtensionPatch, incomingCommentTypingPatch, newCommentsPillPatch, commentBlockPatch, reactorBlockPatch, commentReactionRowPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         // Everything is found before anything changes, so a build missing one part is left as it was.
         requireStatusMethod("commentSheetOptions")
         val buttons = buttonSocket(
@@ -449,7 +467,6 @@ val commentSheetOptionsPatch = bytecodePatch(
             holders(EXPAND_REPLIES).flatMap { methodsHolding(it, EXPAND_REPLIES) },
         ) { types -> types.mapNotNull { classDefByOrNull(it) }.associateBy { it.type } }
         val drawn = commentDraw(holders(COMMENT_SECTION))
-        val replyList = replyList(holders(EXPANDED_REPLIES), holders(COMMENT_LIST))
         val replyRow = replyRowTap(holders(VIEW_MORE_REPLIES))
         val feedReplyRow = replyRowTap(holders(FEED_VIEW_MORE_REPLIES), FEED_VIEW_MORE_REPLIES)
         val threadPager = threadPagerTap(holders(COMMENT_LIST), replyRow) { types ->
@@ -471,11 +488,11 @@ val commentSheetOptionsPatch = bytecodePatch(
         // The band's hooks go in at indices read from untouched code, so none of its methods may take another hook here.
         // The hooks found after dropVideoCommentBand below read their spots from the code as the band left it.
         val hooked = listOfNotNull(
-            buttons.check, bottom.check, post.check, ufi.check, dislike, like, dock, threads.initialState, drawn.render, replyList.build,
+            buttons.check, bottom.check, post.check, ufi.check, dislike, like, dock, threads.initialState, drawn.render,
             replyRow.render, feedReplyRow.render, threadPager.render, viewer.render, videoBar, inlineBar?.render,
             filter?.build, filter?.apply, filter?.listEqual, filter?.equal,
         ).map { it.descriptor() }.toSet()
-        listOf(band.builder, band.root, band.list).firstOrNull { it.descriptor() in hooked }?.let {
+        (listOf(band.builder, band.root, band.list) + band.chained.map { it.render }).firstOrNull { it.descriptor() in hooked }?.let {
             refuse("${it.descriptor()} holds the video comment band and another hook")
         }
 
@@ -498,8 +515,6 @@ val commentSheetOptionsPatch = bytecodePatch(
             .openReplyThreads(threads)
         mutableClassDefBy(drawn.render.definingClass).methods.single { it.descriptor() == drawn.render.descriptor() }
             .hideComments(drawn)
-        mutableClassDefBy(replyList.build.definingClass).methods.single { it.descriptor() == replyList.build.descriptor() }
-            .loadWholeReplyThreads(replyList)
         mutableClassDefBy(replyRow.render.definingClass).methods.single { it.descriptor() == replyRow.render.descriptor() }
             .tapWholeReplyRow(replyRow)
         mutableClassDefBy(feedReplyRow.render.definingClass).methods
@@ -507,7 +522,10 @@ val commentSheetOptionsPatch = bytecodePatch(
             .tapWholeReplyRow(feedReplyRow)
         mutableClassDefBy(threadPager.render.definingClass).methods
             .single { it.descriptor() == threadPager.render.descriptor() }
-            .tapWholeReplyRow(threadPager)
+            .apply {
+                tapWholeReplyRow(threadPager)
+                loadRestOfThread()
+            }
         mutableClassDefBy(viewer.render.definingClass).methods.single { it.descriptor() == viewer.render.descriptor() }
             .holdViewerButtons(viewer)
         videoBar?.let { bar ->
@@ -552,6 +570,18 @@ val commentSheetOptionsPatch = bytecodePatch(
             mutable(part.method).insertAll(part.insertions)
         }
         filter?.let { filterComments(it) }
+        // #537: the live video's bar, on its own; a build without it warns and keeps the rest.
+        hideLiveCommentBar(PATCH)
+        // #594: the params comments open with, on their own; a build without them warns and keeps the rest.
+        keepCommentKeyboardClosed(PATCH)
+        // #594: the launcher comments open through; a build without it warns and keeps the rest.
+        keepCommentsClosedOnTextTap(PATCH)
+        // #624: the comment box's drawer, three hooks on their own; a build without one warns and keeps the rest.
+        plainCommentEmoji(PATCH)
+        // #607: what a held comment offers, three hooks on their own; a build without one warns and keeps the rest.
+        holdHeldCommentParts(PATCH)
+        // #607: the older comment sheet some accounts get in its place, three hooks of its own the same way.
+        holdHeldCommentSheet(PATCH)
         enableStatus("commentSheetOptions")
     }
 }
@@ -626,7 +656,9 @@ private fun receiver(instruction: Instruction): Int? = when (instruction) {
  * constructor naming it, and in it each [BACKGROUND_SETTERS] call made on the box itself, that is
  * on a register holding what the superclass constructor was called on (585 `LX/07tV;-><init>`:
  * setBackground with the theme's drawable, and setBackgroundResource of `sutro_top_border` when
- * the theme has none or a MobileConfig check is off). A build where that moved keeps the rest of
+ * the theme has none or a MobileConfig check is off). Where the constructor makes neither call
+ * itself, they're the ones in the one private helper it calls on the box that makes them on its
+ * own this, and `init` is that helper (588's Android 9 build). A build where that moved keeps the rest of
  * the patch, with Hide the line over the comment box left doing nothing and a warning saying why.
  */
 internal fun commentBoxBackground(holders: List<ClassDef>): CommentBoxBackground? {
@@ -650,8 +682,38 @@ internal fun commentBoxBackground(holders: List<ClassDef>): CommentBoxBackground
             called(index)?.let { it.definingClass == VIEW && it.name in BACKGROUND_SETTERS } == true &&
             receiver(code[index]) == box && init.writersReaching(index, box) == boxWriters
     }
-    if (calls.isEmpty()) return skip("${init.descriptor()} sets no background on the box")
-    return CommentBoxBackground(init, box, calls)
+    if (calls.isNotEmpty()) return CommentBoxBackground(init, box, calls)
+    // 588's Android 9 build moves both calls into a private helper the constructor calls on the box
+    // last (`LX/08jc;->A01(Landroid/util/AttributeSet;)V`), which sets them on its own this.
+    val helpers = (superCall + 1 until code.size).mapNotNull { index ->
+        val call = called(index)?.takeIf {
+            code[index].opcode.let { it == Opcode.INVOKE_DIRECT || it == Opcode.INVOKE_DIRECT_RANGE } &&
+                it.definingClass == owner.type && it.name != "<init>" &&
+                receiver(code[index]) == box && init.writersReaching(index, box) == boxWriters
+        } ?: return@mapNotNull null
+        owner.methods.singleOrNull { method ->
+            method.name == call.name && method.returnType == call.returnType &&
+                method.parameterTypes.map(CharSequence::toString) == call.parameterTypes.map(CharSequence::toString) &&
+                AccessFlags.PRIVATE.isSet(method.accessFlags) && !AccessFlags.STATIC.isSet(method.accessFlags) &&
+                method.implementation != null
+        }
+    }.distinct().mapNotNull { helper -> commentBoxHelperBackground(helper) }
+    return helpers.singleOrNull() ?: skip(
+        "${init.descriptor()} sets no background on the box, and ${helpers.size} of its private helpers called on the box do",
+    )
+}
+
+/** [helper]'s [BACKGROUND_SETTERS] calls on its own this, still the one it was called on, or null when it makes none. */
+private fun commentBoxHelperBackground(helper: Method): CommentBoxBackground? {
+    val self = helper.localRegisterCount()
+    val body = helper.implementation!!.instructions.toList()
+    val calls = body.indices.filter { index ->
+        body[index].opcode.let { it == Opcode.INVOKE_VIRTUAL || it == Opcode.INVOKE_VIRTUAL_RANGE } &&
+            ((body[index] as? ReferenceInstruction)?.reference as? MethodReference)
+                ?.let { it.definingClass == VIEW && it.name in BACKGROUND_SETTERS } == true &&
+            receiver(body[index]) == self && helper.writersReaching(index, self) == listOf(-1)
+    }
+    return if (calls.isEmpty()) null else CommentBoxBackground(helper, self, calls)
 }
 
 /**
@@ -1193,75 +1255,13 @@ internal fun MutableMethod.openReplyThreads(threads: ReplyThreads) {
 }
 
 /**
- * Where an open reply thread builds the list of its replies: the method of the thread's section,
- * [build], and the instruction in it, [write], that writes [flag], the list's flag for paging on by
- * itself as it's scrolled.
+ * First thing in the View more replies pager's render, hand the extension the pager, which keeps
+ * the loader its tap runs. The render is the pager's own instance method, so the pager is `p0`,
+ * and the call takes it as a range, which reaches past v15. Refuses a static render.
  */
-internal class ReplyList(val build: Method, val write: Int, val flag: FieldReference)
-
-/**
- * The reply list's paging flag, from [threads], the classes loading [EXPANDED_REPLIES], and
- * [lists], the classes loading [COMMENT_LIST]. The thread's section and the list are each the one
- * class whose constructor names itself. The build is the one method of the section that makes a
- * list, and the flag is the one boolean of the list it writes there, which the list's own method
- * naming [COMMENT_LIST] reads. The hook replaces the value just before the write, so the write must
- * be reached only by the instruction before it, and nothing after it may read the register the
- * value sat in. Refuses unless each is exactly one and those hold.
- */
-internal fun replyList(threads: List<ClassDef>, lists: List<ClassDef>): ReplyList {
-    fun named(classes: List<ClassDef>, name: String): ClassDef {
-        val found = classes.filter { holder -> holder.methods.any { it.name == "<init>" && holdsString(it, name) } }
-            .distinctBy { it.type }
-        return found.singleOrNull() ?: refuse("expected one class naming itself \"$name\", found ${found.size}")
-    }
-    val thread = named(threads, EXPANDED_REPLIES)
-    val list = named(lists, COMMENT_LIST)
-
-    val builds = thread.methods.filter { method ->
-        method.implementation?.instructions?.any {
-            it.opcode == Opcode.NEW_INSTANCE && ((it as ReferenceInstruction).reference as TypeReference).type == list.type
-        } == true
-    }
-    val build = builds.singleOrNull()
-        ?: refuse("expected one method of ${thread.type} making a ${list.type}, found ${builds.size}")
-    val where = build.descriptor()
-    val code = build.implementation!!.instructions.toList()
-    val writes = code.indices.filter { code[it].opcode == Opcode.IPUT_BOOLEAN && code[it].field()?.definingClass == list.type }
-    val write = writes.singleOrNull() ?: refuse("$where writes ${writes.size} booleans of ${list.type}, not one")
-    val flag = code[write].field()!!
-
-    val reads = list.methods.filter { it.name != "<init>" && holdsString(it, COMMENT_LIST) }.any { method ->
-        method.implementation?.instructions?.any { it.opcode == Opcode.IGET_BOOLEAN && it.field()?.sameAs(flag) == true } == true
-    }
-    if (!reads) refuse("${list.type} never reads the flag $where writes, ${flag.name}")
-
-    val flow = ControlFlow.of(build)
-    for (index in code.indices) {
-        for (next in flow.normal[index] + flow.exceptional[index]) {
-            if (next == write && index != write - 1) refuse("$where has a jump to the flag's write at $write")
-        }
-    }
-    if (flow.normal[write - 1] != listOf(write)) refuse("$where doesn't run straight into the flag's write")
-    val value = (code[write] as TwoRegisterInstruction).registerA
-    val later = build.readsAfter(write, value)
-    if (later.isNotEmpty()) refuse("$where reads v$value again after the flag's write, at $later")
-    return ReplyList(build, write, flag)
-}
-
-/**
- * Just before the reply list's paging flag is written, hand the extension the value Facebook
- * gives it and write its answer instead. The value's register is free after the write, so the
- * answer goes back into it, and the call takes it as a range.
- */
-internal fun MutableMethod.loadWholeReplyThreads(list: ReplyList) {
-    val value = getInstruction<TwoRegisterInstruction>(list.write).registerA
-    addInstructions(
-        list.write,
-        """
-            invoke-static/range { v$value .. v$value }, $LOAD_WHOLE_REPLY_THREADS
-            move-result v$value
-        """,
-    )
+internal fun MutableMethod.loadRestOfThread() {
+    if (AccessFlags.STATIC.isSet(accessFlags)) refuse("${descriptor()} is static, with no pager to hand on")
+    addInstructions(0, "invoke-static/range { p0 .. p0 }, $LOAD_REST_OF_THREAD")
 }
 
 /**
@@ -1271,9 +1271,26 @@ internal fun MutableMethod.loadWholeReplyThreads(list: ReplyList) {
 internal class ReplyRowTap(val render: Method, val kept: Int, val flag: Int)
 
 /**
+ * The render behind [named], a method of [owner] naming its row. 588 moves the feed row's tap
+ * wrapper, and the name with it, into a static of the row's class (arm64 `LX/06Yv;->A0A`) that the
+ * render calls, so a static with one caller in its class stands for that caller.
+ */
+private fun rowRender(owner: ClassDef, named: Method): Method {
+    if (!AccessFlags.STATIC.isSet(named.accessFlags)) return named
+    val parameters = named.parameterTypes.map { it.toString() }
+    return owner.methods.filter { caller ->
+        calls(caller).any { call ->
+            call.definingClass == owner.type && call.name == named.name && call.returnType == named.returnType &&
+                call.parameterTypes.map { it.toString() } == parameters
+        }
+    }.singleOrNull() ?: named
+}
+
+/**
  * A View more replies row, from [holders], the classes loading [name] ([VIEW_MORE_REPLIES] or
  * [FEED_VIEW_MORE_REPLIES]). Its render is the one method naming it that answers an object, the
- * constructor and the feed row's other method answering nothing. It finishes the row with one
+ * constructor and the feed row's other method answering nothing, or the method calling that one
+ * when it's a static of the row's class ([rowRender]). It finishes the row with one
  * static call made in two places, one on each side of checks of the same boolean: an `if-eqz`
  * that falls through to the call (the boolean true, where only the words take a tap) and an
  * `if-eqz` that jumps to it (the boolean false, where the whole row is wrapped as the tap
@@ -1283,8 +1300,9 @@ internal class ReplyRowTap(val render: Method, val kept: Int, val flag: Int)
  * there. Refuses unless each holds.
  */
 internal fun replyRowTap(holders: List<ClassDef>, name: String = VIEW_MORE_REPLIES): ReplyRowTap {
-    val renders = holders.flatMap { methodsHolding(it, name) }.filter { it.returnType.startsWith("L") }
-        .distinctBy { it.descriptor() }
+    val renders = holders.flatMap { owner ->
+        methodsHolding(owner, name).filter { it.returnType.startsWith("L") }.map { rowRender(owner, it) }
+    }.distinctBy { it.descriptor() }
     val render = renders.singleOrNull()
         ?: refuse("expected one method naming \"$name\" that answers an object, found ${renders.size}")
     val where = render.descriptor()
@@ -1556,7 +1574,10 @@ private fun hideInSender(sender: Method, senderKind: SenderKind): Pair<Int, List
     val (wanted) = lowFreeRegisters(sender, switch, 1, setOf(on))
     // 585's Android 9 build sends from a merged lambda (`LX/0D8q;->invoke`) with one low register
     // free there, so the number is then compared by subtracting it, which needs no second register.
-    val free = lowRegistersFree(sender, build, setOf(number, self))
+    // 588's arm (arm64 `LX/0HFT;->A0I`) has all three locals in use, but the switch's own number is
+    // spent by then, so that argument can hold the kind.
+    val spent = listOf(on).filter { it != number && it != self && it !in RegisterLiveness.of(sender).liveInto(build) }
+    val free = (lowRegistersFree(sender, build, setOf(number, self)) + spent).distinct()
     val read = free.firstOrNull() ?: refuse("$where has no free low register at instruction $build")
     val compare = free.getOrNull(1)?.let { sent ->
         """

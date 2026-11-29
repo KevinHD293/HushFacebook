@@ -71,7 +71,7 @@ Export settings	Экспортировать настройки
 Facebook crashed or froze within a minute of starting three times in a row, so Hushfacebook paused itself.	Facebook три раза подряд аварийно завершил работу или завис в течение минуты после запуска, поэтому Hushfacebook автоматически приостановил свою работу.
 Facebook no longer downloads ads, or the data it uses to pick them, in the background.	Facebook больше не загружает в фоновом режиме рекламу и данные, используемые для ее подбора.
 Facebook doesn't show its ads inside other apps on this phone.	Facebook не показывает свою рекламу в других приложениях на этом телефоне.
-Dark mode and this screen use colors from your wallpaper (blue on Android 11). Turn on dark mode in Facebook to see it.	Темный режим и этот экран используют цвета обоев (на Android 11 синий цвет). Чтобы увидеть изменения, включите темный режим в Facebook.
+Dark mode and this screen use colors from your wallpaper (blue on Android 11). Turn it off to go back to the old colors without patching again. Restart Facebook to see the change.	Темный режим и этот экран используют цвета обоев (на Android 11 синий цвет). Выключите, чтобы вернуть прежние цвета без повторного патчинга. Перезапустите Facebook, чтобы увидеть изменения.
 Hide Stories between posts	Скрывать Истории между публикациями
 Joining the picture and sound	Объединение изображения и звука
 # context: summary of the Pause Hushfacebook switch; Debug logging and Lock Facebook are the two switches a pause leaves working
@@ -90,7 +90,7 @@ The settings file was saved, but it doesn't match what Hushfacebook wrote. Save 
 There's no app here that can open or share this saved file.	На устройстве нет приложения, которое может открыть этот сохраненный файл или поделиться им.
 # context: line at the top of a settings page while paused; Lock Facebook keeps working while paused
 Until you resume, every switch but Debug logging and Lock Facebook acts as if it were off. Changes made when you patched stay in.	Пока вы не возобновите работу, все переключатели, кроме «Журнал отладки» и «Блокировка Facebook», будут считаться выключенными. Изменения, внесенные при патчинге, сохраняются.
-Shows your phone's own emoji instead of Facebook's. Reactions and stickers don't change. Restart Facebook to see the change.	Использует эмодзи телефона вместо эмодзи Facebook. Реакции и стикеры не меняются. Перезапустите Facebook, чтобы увидеть изменения.
+Shows your phone's own emoji instead of Facebook's, or the ones in a font file you choose below. Reactions and stickers don't change. Restart Facebook to see the change.	Использует эмодзи телефона вместо эмодзи Facebook или эмодзи из файла шрифта, который вы выберете ниже. Реакции и стикеры не меняются. Перезапустите Facebook, чтобы увидеть изменения.
 # context: switch title under Appearance; the tab bar is Facebook's row of tabs, Home, Video, Marketplace and the rest
 Tab bar at the bottom	Панель вкладок внизу
 # context: switch title under Appearance, next to Tab bar at the bottom; puts Facebook's row of tabs at the top of the screen
@@ -316,7 +316,7 @@ The Follow button next to the reel's author. You can still follow them from thei
 Hide comment and reaction previews	Скрывать предварительный просмотр комментариев и реакций
 The comment Facebook previews under a reel and the bubbles of friends who reacted. Open the comments to see them all.	Скрывает комментарий, который Facebook показывает под Reels, и аватары друзей, поставивших реакцию. Откройте комментарии, чтобы увидеть их все.
 Hide Threads cards between reels	Скрывать карточки Threads между Reels
-Hides the "Threads you might like" card between reels. Off by default, since it hasn't been tried on a real account yet.	Скрывает карточку «Возможно, вам понравится в Threads» между Reels. По умолчанию выключено, поскольку функция еще не проверялась на реальном аккаунте.
+Hides the "Threads you might like" card and other Meta promotions between reels. Off by default, since it hasn't been tried on a real account yet.	Скрывает карточку «Возможно, вам понравится в Threads» и другие промоакции Meta между Reels. По умолчанию выключено, поскольку функция еще не проверялась на реальном аккаунте.
 Hide post cards between reels	Скрывать карточки публикаций между Reels
 Hides the carousels of posts Facebook puts between reels, like "Catch up on conversations" from your groups. Off by default.	Скрывает карусели публикаций, которые Facebook вставляет между Reels, например «Будьте в курсе обсуждений» из ваших групп. По умолчанию выключено.
 Only reels from accounts I follow	Только Reels от аккаунтов, на которые я подписан
@@ -453,7 +453,7 @@ Playback	Воспроизведение
 # context: switch title; on, videos and music wait for a tap before they play
 Tap to play	Воспроизведение по нажатию
 # context: summary of that switch; Autoplay and Off are the name and value of Facebook's own setting, as Facebook shows them in this language
-Videos, reels, stories and music wait for your tap instead of playing by themselves. Facebook's own Autoplay setting shows Off while this is on.	Видео, Reels, Истории и музыка ждут вашего нажатия, а не запускаются автоматически. Пока эта настройка включена, собственная настройка автозапуска Facebook показывает значение «Выкл.».
+Videos, reels and music wait for your tap instead of playing by themselves. Facebook's own Autoplay setting shows Off while this is on.	Видео, Reels и музыка ждут вашего нажатия, а не запускаются автоматически. Пока эта настройка включена, собственная настройка автозапуска Facebook показывает значение «Выкл.».
 # context: switch title under Opening Facebook; Marketplace is Facebook's tab and keeps its name
 Marketplace only	Только Marketplace
 # context: switch title under Opening Facebook, next to Marketplace only; Events is Facebook's tab and keeps its name
@@ -521,6 +521,10 @@ The comment box loses its GIF and sticker buttons. Typing, photos and posting wo
 # context: switch title under Comments: hides the Add a comment field at the bottom of the full-screen video viewer
 Hide the video comment box	Скрывать поле комментария под видео
 The Add a comment box under a full-screen video goes away. Comment boxes on posts stay.	Поле «Добавить комментарий» под полноэкранным видео исчезает. Поля комментариев под публикациями остаются.
+# context: switch title under Comments; the bar along the bottom of a live video holds its comment box and the reactions you tap to send
+Hide the live video comment bar	Скрыть панель комментариев в прямых эфирах
+# context: description of that switch; the reactions are the Like, Love, Haha and other faces a tap sends to the live video
+The comment box and the row of reactions along the bottom of a live video go away, so a stray tap can't send one. The live comments stay.	Поле комментария и ряд реакций внизу прямого эфира исчезают, чтобы случайное нажатие ничего не отправило. Комментарии к эфиру остаются.
 # context: switch title under Comments; a reply thread is the replies under a comment, which Facebook folds behind View replies
 Open every reply thread	Открывать все ветки ответов
 # context: summary of that switch; View replies is the link Facebook shows under a comment that has replies
@@ -574,6 +578,8 @@ Hides ads between posts on someone's profile or a Page. Their own posts stay.	С
 Hide profile notes	Скрывать заметки в профилях
 # context: summary of that switch
 Hides the note bubble that sits on profile pictures. Applies the next time you open a profile.	Скрывает облачко заметки на фото профиля. Применяется при следующем открытии профиля.
+Hide the gift button on profiles	Скрыть кнопку подарка в профилях
+Takes the Send a gift button off other people's profiles. Applies the next time you open a profile.	Убирает кнопку отправки подарка из чужих профилей. Применяется при следующем открытии профиля.
 # context: switch title under News feed; Save is Facebook's own button that keeps a post in your saved items
 Save button under posts	Кнопка «Сохранить» под публикациями
 # context: summary of that switch; Like, Comment and Share are the buttons under a post
@@ -592,8 +598,14 @@ Hide Repost under posts	Скрывать кнопку «Репост» под п
 Hide Share under posts	Скрывать кнопку «Поделиться» под публикациями
 # context: switch title under News feed; Send is Facebook's own button under a post that sends it in a chat
 Hide Send under posts	Скрывать кнопку «Отправить» под публикациями
+Hide Stars and gifts under posts	Скрывать «Звёзды» и подарки под публикациями
+Hide Save under posts	Скрывать кнопку «Сохранить» под публикациями
 # context: summary shared by those five switches
 Takes this button out of the row under posts in the feed. The other buttons stay, and a post with all of its buttons hidden shows no row.	Удаляет эту кнопку из строки под публикациями в Ленте. Остальные кнопки остаются. Если скрыты все кнопки публикации, строка не отображается.
+# context: switch title under News feed; the buttons are Like, Comment, Share and the others in the row under a post
+Ignore taps beside the buttons	Игнорировать нажатия рядом с кнопками
+# context: description of that switch; the reaction icons are the small stacked emoji at the end of that row, and who reacted is the list of people who reacted
+A tap on the empty part of the row under a post, between the buttons and the reaction icons, does nothing instead of opening the comments or who reacted. The buttons work as before.	Нажатие на пустую часть строки под публикацией, между кнопками и значками реакций, ничего не делает вместо открытия комментариев или списка отреагировавших. Кнопки работают как раньше.
 # context: what stays in while Hushfacebook is paused, followed by the patch name in brackets; the row in Facebook's own Menu that opens Hushfacebook settings
 # context: a short message when the Hushfacebook row in Facebook's Menu couldn't open the settings
 Hushfacebook settings can't open here. Long-press the Facebook logo instead.	Здесь нельзя открыть настройки Hushfacebook. Вместо этого нажмите и удерживайте логотип Facebook.
@@ -685,9 +697,9 @@ Hides ads and boosted listings in Marketplace's feed and search results. Regular
 # context: switch title under News feed; hides posts whose text holds a word or phrase the person listed
 Hide posts with words you choose	Скрывать публикации по выбранным словам
 Hide posts from people, Pages and sites	Скрывать публикации от людей, Страниц и сайтов
-Hides posts by people or Pages on your list below, or linking to sites on it, including shares. Your list stays on this phone unless you export it.	Скрывает публикации людей и Страниц из списка ниже, а также публикации со ссылками на указанные сайты, включая репосты. Список хранится на этом телефоне, если вы не экспортируете его.
+Hides posts by people or Pages on your list below, posted in a group on it, or linking to sites on it, including shares. Your list stays on this phone unless you export it.	Скрывает публикации людей и Страниц из списка ниже, публикации в указанных группах, а также публикации со ссылками на указанные сайты, включая репосты. Список хранится на этом телефоне, если вы не экспортируете его.
 People, Pages and sites to hide	Люди, Страницы и сайты для скрытия
-One per line, up to %1$d: a name as Facebook shows it, a profile or Page ID, or a site like example.com, which also covers addresses like m.example.com. Capital letters don't matter. A Facebook link works when it has the ID in it.	Не более %1$d записей, по одной в строке: имя, как оно отображается в Facebook, ID профиля или Страницы либо сайт, например example.com (включая адреса вроде m.example.com). Регистр букв не имеет значения. Ссылка Facebook работает, если содержит ID.
+One per line, up to %1$d: a name as Facebook shows it (a person, Page or group), a profile, Page or group ID, or a site like example.com, which also covers addresses like m.example.com. Capital letters don't matter. A Facebook link works when it has the ID in it.	Не более %1$d записей, по одной в строке: имя, как оно отображается в Facebook (человека, Страницы или группы), ID профиля, Страницы или группы либо сайт, например example.com (включая адреса вроде m.example.com). Регистр букв не имеет значения. Ссылка Facebook работает, если содержит ID.
 One name, ID or site per line	Одно имя, ID или сайт в каждой строке
 Nobody listed yet, so no post is hidden.	Список пока пуст, поэтому публикации не скрываются.
 %1$d person, Page or site.	%1$d человек, Страница или сайт.
@@ -886,7 +898,7 @@ A tap on Like beside a reel asks first, and only Continue likes or unlikes it.	�
 # context: switch title under Comments and writing; on, a tap on Like under a comment asks first
 Ask before liking a comment	Спрашивать перед отметкой «Нравится» для комментария
 # context: summary of that switch
-A tap on Like under a comment asks first, and only Continue likes or unlikes it.	Нажатие на «Нравится» под комментарием сначала спрашивает, и только «Продолжить» ставит или снимает отметку.
+A tap on Like under a comment, or a reaction picked on a held comment, asks first, and only Continue goes ahead.	Нажатие на «Нравится» под комментарием или реакция, выбранная долгим нажатием на комментарий, сначала спрашивает, и только «Продолжить» её отправляет.
 # context: the question shown after a tap on Like under a post; Continue goes ahead with the like or unlike, Cancel leaves it
 Like or unlike this post?	Поставить или снять отметку «Нравится» для этой публикации?
 # context: the same question for a reel
@@ -1017,6 +1029,7 @@ Hide the Create tab	Скрывать вкладку «Создать»
 Hide the Explore tab	Скрывать вкладку «Интересное»
 Hide the Jobs tab	Скрывать вкладку «Вакансии»
 Removes this tab from the tab bar. Its page is still in the Menu. Restart Facebook to see the change.	Удаляет эту вкладку с панели вкладок. Ее страница по-прежнему доступна в меню. Перезапустите Facebook, чтобы увидеть изменения.
+Removes this tab from the tab bar. Its page is still in the Menu, unless you pick it in Menu tiles to hide. Restart Facebook to see the change.	Удаляет эту вкладку с панели вкладок. Ее страница по-прежнему доступна в меню, если не выбрать ее в разделе «Плитки меню для скрытия». Перезапустите Facebook, чтобы увидеть изменения.
 Facebook opens on Home while %1$s is on, since %2$s is off the tab bar. Your choice stays saved.	Пока включена настройка «%1$s», Facebook открывается на вкладке «Главная», поскольку «%2$s» удалена с панели вкладок. Ваш выбор сохраняется.
 # context: summary of that switch; Video is Facebook's name for the tab on some accounts
 No dot or new count on the Reels tab, called Video on some accounts. Other tabs keep theirs.	На вкладке Reels (в некоторых аккаунтах она называется «Видео») не будет точки или счетчика новых элементов. На остальных вкладках счетчики сохраняются.
@@ -1104,6 +1117,11 @@ Fold long posts will fold posts where Facebook does.	«Сворачивать д
 Fold long posts will show %1$s before See more.	«Сворачивать длинные публикации» будет показывать до кнопки «Еще»: %1$s.
 Fold long comments will fold comments where Facebook does.	«Сворачивать длинные комментарии» будет сворачивать комментарии там же, где Facebook.
 Fold long comments will show %1$s before See more.	«Сворачивать длинные комментарии» будет показывать до кнопки «Еще»: %1$s.
+Fold reel captions	Сворачивать подписи к Reels
+Long reel captions fold where Facebook folds them.	Длинные подписи к Reels сворачиваются там же, где их сворачивает Facebook.
+A long reel caption shows %1$s before more.	Сколько видно у длинной подписи к Reels до «Еще»: %1$s.
+Fold reel captions will fold captions where Facebook does.	«Сворачивать подписи к Reels» будет сворачивать подписи там же, где Facebook.
+Fold reel captions will show %1$s before more.	«Сворачивать подписи к Reels» будет показывать до «Еще»: %1$s.
 Show full reel captions	Показывать полные подписи к Reels
 Long captions on reels show all of their text right away. Tap the caption to fold it back. A change shows from the next reel.	Длинные подписи к Reels сразу отображаются полностью. Нажмите на подпись, чтобы снова свернуть ее. Изменение действует со следующего ролика.
 # context: switch title under Reels and Watch, below Show full reel captions; once a reel's caption is opened, a dark see-through box sits behind its text, like movie subtitles
@@ -1115,7 +1133,7 @@ A folded reel caption, the short one with more at the end, sits on the same dark
 # context: switch title under Reels and Watch, below the caption boxes; the name of who posted a reel, at its bottom, gets the same dark see-through box
 Dark box behind reel names	Темная подложка под именами в Reels
 # context: summary of that switch
-The name at the bottom of a reel sits on the same dark box, so it's easy to read over a bright video. A change shows from the next reel.	Имя внизу Reels лежит на той же темной подложке, поэтому его легко читать поверх яркого видео. Изменение применяется со следующего Reels.
+The name at the bottom of a reel, with the date and details under it, sits on the same dark box, so it's easy to read over a bright video. A change shows from the next reel.	Имя внизу Reels вместе с датой и подробностями под ним лежит на той же темной подложке, поэтому его легко читать поверх яркого видео. Изменение применяется со следующего Reels.
 # context: row title under Reels and Watch and its dialog title; how dark every box behind captions and names is, as a percent of black
 Box darkness	Темнота подложек
 # context: the message in that row's dialog; %1$s and %2$s are the lowest and highest percent, %3$s the percent a blank row gives
@@ -1258,15 +1276,6 @@ Turn off haptics	Отключить вибрацию
 Stops the small vibrations Facebook makes when you tap or swipe. Your keyboard and phone vibrations aren't affected.	Отключает легкую вибрацию Facebook при нажатии и свайпах. Вибрация клавиатуры и телефона не затрагивается.
 Turn off screen transitions	Отключить переходы между экранами
 Tabs, the Menu, photos and screens that open over Facebook appear at once instead of sliding or zooming in. Swiping between tabs still works.	Вкладки, меню, фото и экраны, открывающиеся поверх Facebook, появляются сразу, без выезжающей или масштабируемой анимации. Переключение между вкладками свайпом продолжает работать.
-Unlock app icons	Разблокировать значки приложения
-Lets you pick the app icons Facebook keeps for Facebook Plus, on Facebook's App icon page. The Pick an app icon row opens that page. Your pick stays if you turn this off, so pick the blue one first to go back.	Позволяет выбирать значки приложения, доступные Facebook Plus, на странице значков приложения Facebook. Пункт «Выбрать значок приложения» открывает эту страницу. Выбранный значок сохраняется, даже если выключить настройку, поэтому сначала выберите синий значок, чтобы вернуться к исходному.
-# context: settings row under Appearance, right below the Unlock app icons switch; opens Facebook's own App icon page, so use Facebook's name for that page in this language
-Pick an app icon	Выбрать значок приложения
-Opens Facebook's App icon page, even on accounts where Facebook doesn't list it in Settings and privacy.	Открывает страницу значков приложения Facebook, даже если Facebook не показывает ее в разделе «Настройки и конфиденциальность».
-Use the icon at the top of Home	Использовать значок вверху Главной
-Shows the app icon you picked at the top of Home instead of the Facebook wordmark. Needs Unlock app icons and a pick other than the blue one. Restart Facebook to see the change.	Показывает выбранный значок приложения вверху вкладки «Главная» вместо надписи Facebook. Требуется включить «Разблокировать значки приложения» и выбрать любой значок, кроме синего. Перезапустите Facebook, чтобы увидеть изменения.
-# context: toast when the row above finds no App icon page in this Facebook build
-This Facebook build has no App icon page.	В этой сборке Facebook нет страницы значков приложения.
 # context: switch title under Playback; Android's own name for the floating video window
 Picture-in-picture	Картинка в картинке
 # context: summary of that switch
@@ -1386,6 +1395,8 @@ Save photo	Сохранить фото
 Save video	Сохранить видео
 # context: menu item in a post's three-dot menu that saves every photo of a post with several photos
 Save all photos	Сохранить все фото
+# context: menu item in a post's three-dot menu that saves every video of a post with several videos
+Save all videos	Сохранить все видео
 # context: short message shown when the photos of a post could not start saving
 Couldn't save this post's photos. Try again in a moment.	Не удалось сохранить фото из этой публикации. Повторите попытку позже.
 # context: row in a comment's long-press sheet that saves the GIF the comment holds; keep it short like Save photo
@@ -1476,7 +1487,7 @@ Adds an eye button to the top of each story while you view anonymously. Tap it t
 # context: what TalkBack reads for the eye button over a story while that story is still hidden from its viewer list
 Mark as seen	Отметить как просмотренное
 # context: what TalkBack reads for the eye button once the story is marked and waiting to be sent; a second tap takes the mark back
-Marked as seen. Tap again to undo.	Отмечено как просмотренное. Нажмите еще раз, чтобы отменить.
+Marked as seen	Отмечено как просмотренное
 # context: what TalkBack reads for the eye button once the marked story was sent as seen
 Marked as seen and sent	Отмечено как просмотренное и отправлено
 # context: the word lists' dialogs, after their first paragraph: a line between slashes is a regular expression; %1$d is how many a list holds, %2$d the most characters each
@@ -1690,7 +1701,7 @@ Facebook hasn't downloaded this screen to this phone, so a tap opens the Whiteha
 # context: toast when the Facebook version has no such screen
 This Facebook build has no Whitehat settings screen.	В этой сборке Facebook нет экрана настроек Whitehat.
 Only the first reel waits	Только первый Reels ожидает нажатия
-With the switch above on, after you play one reel, the reels you swipe to play on their own. The feed, Watch and stories always wait.	Если включен переключатель выше, после запуска первого Reels следующие ролики, к которым вы переходите свайпом, воспроизводятся автоматически. Лента, Watch и Истории всегда ждут нажатия.
+With the switch above on, after you play one reel, the reels you swipe to play on their own. The feed and Watch always wait.	Если включен переключатель выше, после запуска первого Reels следующие ролики, к которым вы переходите свайпом, воспроизводятся автоматически. Лента и Watch всегда ждут нажатия.
 Slower speeds	Более низкая скорость
 Adds 0.1x and 0.25x to the speed menu of reels and of feed and Watch videos, for slowing down a fast moment.	Добавляет скорости 0,1x и 0,25x в меню скорости Reels, видео в Ленте и Watch, чтобы замедлять быстрые моменты.
 Faster speeds	Более высокая скорость
@@ -1889,10 +1900,16 @@ Leaving Facebook doesn't open the window. Tap Picture-in-picture in a reel's Mor
 Picture-in-picture button	Кнопка «Картинка в картинке»
 # context: summary of that switch; "the window" is the small picture-in-picture window
 Shows a small button at the left edge of a reel or video that has the window ready. Tap it to open the window right away. Works with Picture-in-picture on.	Показывает небольшую кнопку у левого края Reels или видео, чтобы быстро открыть плавающее окно. Нажмите ее, чтобы сразу открыть окно. Работает при включенной функции «Картинка в картинке».
+# context: switch title under Picture-in-picture on the Playback page; on, when a reel ends in the small picture-in-picture window, the next reel plays there
+Next reel in the window	Следующий ролик Reels в окне
+# context: summary of that switch; "the window" is the small picture-in-picture window
+When a reel in the picture-in-picture window ends, the next reel from Reels plays in the window instead of the same one again. Works with Picture-in-picture on.	Когда ролик Reels в окне «Картинка в картинке» заканчивается, вместо повтора в окне включается следующий ролик из Reels. Работает при включенной функции «Картинка в картинке».
 # context: switch title under Playback; on, a video you started keeps its sound after you leave Facebook; also the label of a headphones button in the picture-in-picture window
 Keep playing in the background	Продолжать воспроизведение в фоне
+Next reel in the background	Следующий ролик Reels в фоне
+When a reel playing in the background ends, the next reel plays instead of the same one again, and Reels keeps loading more as it goes. Works with Keep playing in the background on.	Когда ролик Reels, играющий в фоне, заканчивается, вместо повтора включается следующий, а Reels по ходу подгружает новые. Работает при включенной функции «Продолжать воспроизведение в фоне».
 # context: summary of that switch; the notification is the one Facebook shows with the video's play and pause buttons
-A video you started with a tap keeps its sound after you leave Facebook, and its notification can pause it. Swiping the notification away or taking a call stops it.	Видео, которое вы запустили нажатием, продолжает звучать после выхода из Facebook, а его уведомление позволяет поставить его на паузу. Если смахнуть уведомление или ответить на звонок, воспроизведение остановится.
+A video you started with a tap, or a reel you swiped to in Reels, keeps its sound after you leave Facebook, and its notification can pause it. Swiping the notification away or taking a call stops it.	Видео, которое вы запустили нажатием, или ролик, к которому вы перешли свайпом в Reels, продолжает звучать после выхода из Facebook, а его уведомление позволяет поставить его на паузу. Если смахнуть уведомление или ответить на звонок, воспроизведение остановится.
 # context: title of that notification when the video has none of its own
 Facebook video	Видео Facebook
 # context: switch title under Playback; on, the small picture-in-picture window gets a headphones button that keeps the sound playing after the window closes
@@ -2004,14 +2021,20 @@ Puts the speaker button in the side column of reels, right above the three dots.
 Hide the reaction preview on posts	Скрывать предварительный просмотр реакций под публикациями
 # context: summary of that switch; "reactions" are Facebook's Like, Love, Haha and other reactions
 Hides the stacked reaction icons and the reactions count under posts. The space stays, so a tap where they were still opens the list of reactions. To take the number off the Like button too, turn on Hide counts on posts.	Скрывает значки реакций и счетчик реакций под публикациями. Пустое место остается, поэтому нажатие на него по-прежнему открывает список реакций. Чтобы также убрать число с кнопки «Нравится», включите настройку «Скрывать счетчики под публикациями».
+# context: switch title under News feed; the reactions are the small stacked reaction icons (Like, Love, Haha) a post shows next to its count; the Like button is the button under a post, use Facebook's name for it
+Show reactions on the Like button	Показывать реакции на кнопке «Нравится»
+# context: summary of that switch; the faces are those reaction icons; "Hide the reaction preview on posts" is another switch, match its own row
+Moves a post's reaction faces from the end of its button row onto the Like button, right before the count. The Like button likes and reacts as before. A video showing its views there gets one Like face, or your own reaction once you react. Hide the reaction preview on posts overrules it. A change shows on the posts drawn after it.	Переносит значки реакций публикации с конца ряда кнопок на кнопку «Нравится», прямо перед числом. Кнопка «Нравится» ставит отметку «Нравится» и реакции, как раньше. Видео, у которого там показаны просмотры, получает один значок «Нравится» или вашу реакцию, когда вы отреагируете. Настройка «Скрывать предварительный просмотр реакций под публикациями» имеет приоритет. Изменение видно на публикациях, показанных после него.
 # context: switch title under Comments; the reaction preview is the stack of reaction icons in the corner of a comment
 Hide the reaction preview on comments	Скрывать предварительный просмотр реакций в комментариях
+Hide reaction counts on comments	Скрывать число реакций в комментариях
 # context: summary of that switch; "reactions" are Facebook's Like, Love, Haha and other reactions
 Hides the stacked reaction icons in the corner of a comment. The space stays, so a tap where they were still opens the list of reactions.	Скрывает значки реакций в углу комментария. Пустое место остается, поэтому нажатие на него по-прежнему открывает список реакций.
+Hides the number next to the reaction icons on a comment. The icons stay, and a tap on them still opens the list of reactions.	Скрывает число рядом со значками реакций у комментария. Значки остаются, и нажатие на них по-прежнему открывает список реакций.
 # context: switch title under Downloads; "Download" is the post menu row "Download to phone" and "post menus" are the three-dot menus under posts
 Download first in post menus	Перемещать скачивание в начало меню публикаций
-# context: summary of that switch; "Download to phone" and "Save photo" are the menu rows, translate them as elsewhere; "More options" is the title of Facebook's own page, use Facebook's wording
-Moves Download to phone and Save photo from the end of a post's three-dot menu to the start of its options list. Facebook's own top rows stay above them (on photo posts the list is the More options page). A post with nothing to save gets neither.	Перемещает пункты «Скачать на телефон» и «Сохранить фото» из конца меню публикации (три точки) в начало списка параметров. Собственные верхние пункты Facebook остаются выше них (в публикациях с фото список находится на странице «Дополнительные параметры»). Если сохранять нечего, эти пункты не отображаются.
+# context: summary of that switch; "Download to phone", "Save photo" and "Playback speed" are the menu rows, translate them as elsewhere; "More options" is the title of Facebook's own page, use Facebook's wording
+Moves Download to phone and Save photo out of More options onto the first page of a post's three-dot menu, above Playback speed. A post with nothing to save gets neither.	Перемещает пункты «Скачать на телефон» и «Сохранить фото» со страницы «Дополнительные параметры» на первую страницу меню публикации (три точки), над пунктом «Скорость воспроизведения». Если сохранять нечего, эти пункты не отображаются.
 # context: row title under Menu; opens a list of the Menu's tiles to hide, such as Marketplace and Gaming
 Menu tiles to hide	Плитки меню для скрытия
 # context: title of the list of Menu tiles to hide
@@ -2106,6 +2129,8 @@ Comments will open where Facebook stops them.	Комментарии будут 
 Hide the status bar	Скрывать строку состояния
 # context: summary of that switch; a swipe down from the top edge shows the bar briefly
 Takes the phone's status bar, with the time and battery, off Facebook's main screen, so the app gets the whole screen. Swipe down from the top edge to see it for a moment.	Скрывает строку состояния телефона со временем и уровнем заряда на главном экране Facebook, чтобы приложение занимало весь экран. Проведите вниз от верхнего края, чтобы ненадолго показать ее.
+Center the feed on big screens	Лента по центру на больших экранах
+On a tablet or an unfolded phone, the feed and Facebook's other lists stay in a column down the middle of the screen instead of stretching from edge to edge. Reels keep the whole screen.	На планшете или разложенном складном телефоне Лента и другие списки Facebook остаются колонкой посередине экрана, а не растягиваются от края до края. Reels по-прежнему занимают весь экран.
 # context: switch title under Reels and Watch; on, a video tapped in the news feed opens alone in the full-screen player instead of leading into endless reels
 Open feed videos on their own	Открывать видео из Ленты отдельно
 # context: summary of that switch; the Reels tab itself still scrolls normally
@@ -2126,6 +2151,14 @@ A video you open from Saved goes on to the next one in Saved when it ends or whe
 Stay on a saved video when it ends	Оставаться на сохранённом видео после окончания
 # context: summary of that switch
 A saved video that ends stays on screen instead of opening the next one. Swipe up when you want the next.	Сохранённое видео после окончания остаётся на экране, а не переходит к следующему. Свайпните вверх, когда захотите следующее.
+# context: switch title under Play saved videos in a row; on, a saved post the row reaches stays on screen instead of being skipped, and a swipe past its end moves on
+Show saved posts in the row	Показывать сохранённые публикации в очереди
+# context: summary of that switch
+A saved post in the row stays on screen instead of being skipped. Swipe up past its end for the next saved video, or down past its top for the one before.	Сохранённая публикация в очереди остаётся на экране, а не пропускается. Проведите вверх в её конце, чтобы открыть следующее сохранённое видео, или вниз в её начале, чтобы вернуться к предыдущему.
+# context: switch title under Reels and Watch; on, a reel opened from a Reels row in the news feed (the strip of reels you scroll sideways) goes on to the next reel in that row instead of a suggested reel
+Play the feed's Reels row in order	Воспроизводить ряд Reels в ленте по порядку
+# context: summary of that switch; the feed is Facebook's News Feed, so use Facebook's name for it in your language if you know it
+A reel you open from a Reels row in your feed goes on to the next one in that row when it ends or when you swipe up, instead of a suggested reel. Swipe down to go back one.	Ролик, открытый из ряда Reels в вашей ленте, по окончании или при свайпе вверх переходит к следующему ролику этого ряда, а не к рекомендованному. Свайп вниз возвращает к предыдущему.
 # context: switch title under Reels and Watch; on, Facebook stops pausing reels and videos to ask "Are you still watching?", which is Facebook's own prompt, so use the wording Facebook shows in this language
 Skip "Are you still watching?"	Пропускать «Вы ещё смотрите?»
 # context: summary of that switch; reels and videos go on to the next one by themselves
@@ -2167,6 +2200,9 @@ Hides the For you searches Facebook suggests when you open search. Your recent s
 Hide "People you may know" in search	Скрывать «Возможно, вы знакомы» в поиске
 # context: summary of that switch; recent searches are the user's own past searches, and the suggestions as you type are the ones under the search box while typing
 Hides the People you may know row Facebook shows when you open search. Your recent searches and the suggestions as you type stay.	Скрывает строку «Возможно, вы знакомы», которую Facebook показывает при открытии поиска. Недавние запросы и подсказки при вводе остаются.
+# context: switch title under News feed; People you may know is the list of friend suggestions Facebook shows in its Friends tab below your friend requests, as in Hide "People you may know"
+Hide "People you may know" in the Friends tab	Скрывать «Возможно, вы знакомы» на вкладке «Друзья»
+Hides the People you may know list in the Friends tab. Your friend requests stay.	Скрывает список «Возможно, вы знакомы» на вкладке «Друзья». Запросы на добавление в друзья остаются.
 # context: switch title under Search; on, what the user searches for isn't added to their Facebook search history
 Don't save search history	Не сохранять историю поиска
 # context: summary of that switch; searches already in the history are the user's own past searches, which stay until the user deletes them
@@ -2392,7 +2428,11 @@ Moves a feed video's seek bar closer to the bottom edge, along with Facebook's s
 Seek bar on the bottom edge	Полоса перемотки по нижнему краю
 Puts a feed video's seek bar right on its bottom edge, so it's out of the way while you scroll. Facebook's speaker and tagged people buttons move up to sit above it. Wins over Lower the seek bar and speaker. Needs Seek bar on feed videos on.	Ставит полосу перемотки видео в Ленте прямо на нижний край, чтобы она не мешала при прокрутке. Кнопки звука и отмеченных людей Facebook поднимаются над ней. Имеет приоритет над «Опустить полосу перемотки и кнопку звука». Нужна включённая «Полоса перемотки для видео в Ленте».
 Thin line seek bar	Тонкая полоса перемотки
-Shows a feed video's seek bar as a thin line right on its bottom edge, like Instagram's, with no dot or times until you drag it. Live videos get it too while they can be rewound. Let go at the far right end to go back to live. Facebook's speaker and tagged people buttons move up to sit above it. Needs Seek bar on feed videos on.	Показывает полосу перемотки видео в Ленте тонкой линией прямо на нижнем краю, как в Instagram, без точки и времени, пока вы её не потянете. Прямые эфиры тоже её получают, пока их можно перемотать назад. Отпустите на правом конце, чтобы вернуться к эфиру. Кнопки звука и отмеченных людей Facebook поднимаются над ней. Нужна включённая «Полоса перемотки для видео в Ленте».
+# context: switch title on the Video and audio page, under Thin line seek bar; while the thin seek bar of a feed video is dragged it stays on the video's bottom edge
+Drag along the bottom edge	Перемотка по нижнему краю
+# context: description of that switch; Thin line seek bar is the switch title above it, keep it as translated there
+While you drag the thin line, it stays on the video's bottom edge like Instagram's, with the time in the middle, instead of rising into the full bar with a time bubble. Needs Thin line seek bar on.	Пока вы тянете тонкую линию, она остаётся на нижнем краю видео, как в Instagram, а время показывается посередине, вместо того чтобы подниматься полной полосой с пузырьком времени. Нужна включённая «Тонкая полоса перемотки».
+Shows a feed video's seek bar as a thin line right on its bottom edge, like Instagram's, with no dot until you drag it. Live videos get it too while they can be rewound. Let go at the far right end to go back to live. Facebook's speaker and tagged people buttons move up to sit above it. Needs Seek bar on feed videos on.	Показывает полосу перемотки видео в Ленте тонкой линией прямо на нижнем краю, как в Instagram, без точки, пока вы её не потянете. Прямые эфиры тоже её получают, пока их можно перемотать назад. Отпустите на правом конце, чтобы вернуться к эфиру. Кнопки звука и отмеченных людей Facebook поднимаются над ней. Нужна включённая «Полоса перемотки для видео в Ленте».
 Feed video position	Позиция видео в Ленте
 # context: title of the row that holds a color code for the count badges on the tabs
 Badge color	Цвет значков
@@ -2420,6 +2460,9 @@ If your patched Facebook includes Badge and logo colors, badges will be Facebook
 If your patched Facebook includes Badge and logo colors, the logo will be Facebook's blue.	Если в вашей версии пропатченного Facebook есть настройка цветов значков и логотипа, логотип будет синим, как в Facebook.
 # context: import preview sentence: the file sets the Badge color row; %1$s is a color code like #2ECC71; "Badge and logo colors" is the patch's name, keep it as translated for that patch
 If your patched Facebook includes Badge and logo colors, badges will be %1$s.	Если в вашей версии пропатченного Facebook есть настройка цветов значков и логотипа, счетчики будут цвета %1$s.
+If your patched Facebook includes Chat background, chats will keep Facebook's own background.	Если в вашей версии пропатченного Facebook есть настройка фона чатов, у чатов останется собственный фон Facebook.
+If your patched Facebook includes Chat background, chats will show %1$s behind the messages.	Если в вашей версии пропатченного Facebook есть настройка фона чатов, за сообщениями в чатах будет цвет %1$s.
+If your patched Facebook includes Chat background, chats will fade from %1$s at the top to %2$s at the bottom.	Если в вашей версии пропатченного Facebook есть настройка фона чатов, фон чатов будет переходить от %1$s сверху к %2$s снизу.
 # context: import preview sentence: the file sets the Logo color row; %1$s is a color code like #2ECC71; "Badge and logo colors" is the patch's name, keep it as translated for that patch
 If your patched Facebook includes Badge and logo colors, the logo will be %1$s.	Если в вашей версии пропатченного Facebook есть настройка цветов значков и логотипа, логотип будет цвета %1$s.
 # context: title of the row that holds a color code for the selected tab's icon and the line over it in the tab bar
@@ -2442,6 +2485,10 @@ Show Comment when comments are off	Показывать кнопку «Комм�
 Show the post date on reels	Показывать дату публикации в Reels
 Shows when a reel or a video you open full screen was posted, under the name of who posted it. A change shows from the next reel.	Показывает дату публикации Reels или видео, открытого в полноэкранном режиме, под именем автора. Изменение применяется начиная со следующего Reels.
 Keeps the Comment button on reels whose comments are turned off, so you can still read the ones already there. A change shows from the next reel.	Оставляет кнопку «Комментировать» в Reels, где комментарии отключены, чтобы вы могли читать уже существующие комментарии. Изменение применяется начиная со следующего Reels.
+# context: switch title under Reels; on, a long video in the Reels viewer (a film or a live replay) gets Facebook's Like, Comment, Share and Save buttons down its right side, which Facebook leaves off
+Side buttons on long videos	Боковые кнопки на длинных видео
+# context: summary of that switch; Like, Comment, Share and Save are Facebook's own button names
+Brings back Like, Comment, Share and Save down the side of a long video in the Reels viewer, where Facebook leaves them off. A change shows from the next video.	Возвращает кнопки «Нравится», «Комментировать», «Поделиться» и «Сохранить» сбоку длинного видео в просмотре Reels, где Facebook их не показывает. Изменение применяется начиная со следующего видео.
 Select part of a post's text	Выбирать часть текста публикации
 Holding a post's text opens it in a box where you can select just the part you want and copy that, or copy all of it. The hold itself copies nothing.	Удержание текста публикации открывает его в окне, где можно выделить только нужную часть и скопировать её или скопировать всё. Само удержание ничего не копирует.
 Hold a feed photo to react	Удержание фото в Ленте для реакции
@@ -2450,6 +2497,7 @@ Holding a post's photo opens its reactions, as holding Like does. It comes befor
 Holding a post's video opens its reactions too. It comes before Long press opens comments. With Hold a feed video for 2x on, that one wins and the video plays fast.	Удержание видео публикации тоже открывает её реакции. Это срабатывает раньше, чем «Долгое нажатие открывает комментарии». Если включено «Удерживать видео в Ленте для скорости 2x», срабатывает оно, и видео играет быстрее.
 Reaction	Реакция
 Pick one each time	Выбирать каждый раз
+Slide to pick one	Выбирать проведением
 Like	Нравится
 Love	Супер
 Care	Мы вместе
@@ -2457,9 +2505,11 @@ Haha	Ха-ха
 Wow	Ух ты
 Sad	Сочувствую
 Angry	Возмутительно
-Pick one each time. The reactions open over the post, so slide to one and let go, or let go and tap one.	Выбирать каждый раз. Реакции открываются поверх публикации: проведите к нужной и отпустите или отпустите и нажмите на неё.
+Pick one each time. The reactions open by your finger, so slide to one and let go, or let go and tap one. A tap anywhere else closes them.	Выбирать каждый раз. Реакции открываются у пальца: проведите к нужной и отпустите или отпустите и нажмите на неё. Нажатие в любом другом месте закрывает их.
+Slide to pick one. The reactions open by your finger, so slide to one and let go. Letting go anywhere else closes them.	Выбирать проведением. Реакции открываются у пальца: проведите к нужной и отпустите. Если отпустить в другом месте, они закроются.
 %1$s. Holding a post gives it straight away.	%1$s. Удержание публикации сразу ставит эту реакцию.
 Holding a post to react will open the reactions to pick from.	Удержание публикации для реакции откроет реакции для выбора.
+Holding a post to react will open the reactions to slide to one.	Удержание публикации для реакции откроет реакции, к которым нужно провести пальцем.
 Holding a post to react will give %1$s.	Удержание публикации для реакции поставит «%1$s».
 Select text	Выбрать текст
 Done	Готово
@@ -2671,6 +2721,16 @@ After %1$d seconds	Через %1$d секунд
 # context: Reels: Burn-in guard's switch that keeps the faded buttons faded while you tap
 Stay dim when I tap	Не осветлять при касании
 Once Burn-in guard fades the buttons, they stay faded on Reels whatever you tap or swipe, the next reel too. They still work. Leaving Reels brings them back.	После затемнения кнопок защитой от выгорания они остаются затемненными в Reels при любых нажатиях и свайпах, в том числе при переходе к следующему Reels. Кнопки продолжают работать. При выходе из Reels они снова отображаются.
+Tap the video to bring them back	Касание видео возвращает их
+Once Burn-in guard fades the buttons, a tap on the video brings them back without pausing it. The next tap pauses as usual.	После затемнения кнопок защитой от выгорания касание видео снова показывает их, не ставя видео на паузу. Следующее касание ставит на паузу как обычно.
+# context: Reels: Burn-in guard's row for how much of the dimmed buttons, caption and bars still shows, a percent typed in
+Dim to	Затемнять до
+How much of the buttons, caption and bars still shows once they dim, in percent, from %1$s to %2$s. Leave it blank for %3$s.	Насколько видны кнопки, подпись и панели после затемнения, в процентах, от %1$s до %2$s. Оставьте поле пустым для значения %3$s.
+Once dimmed, the buttons, caption and bars show at %1$s percent. Type a number to change it.	После затемнения кнопки, подпись и панели видны на %1$s из 100. Введите число, чтобы изменить.
+Once dimmed, the buttons, caption and bars show at %1$s percent.	После затемнения кнопки, подпись и панели видны на %1$s из 100.
+# context: Reels: Burn-in guard's switch that fades the buttons out and back in slowly instead of at once
+Smooth fade	Плавное затемнение
+The buttons, caption and bars fade out slowly as they dim and fade back in when they return, rather than changing at once.	Кнопки, подпись и панели затемняются и возвращаются плавно, а не сразу.
 # context: Reels: switch that shows the Reels screen and its video in black and white
 Show Reels in gray	Reels в оттенках серого
 Reels and their buttons show in black and white, which makes them easier to put down. Your feed, stories, photos and chats keep their colors. It starts from the next reel, and Reels use a little more battery.	Reels и их кнопки показываются чёрно-белыми, так от них легче оторваться. Лента, истории, фото и чаты остаются цветными. Это начнётся со следующего Reels, а Reels будут расходовать чуть больше заряда.
@@ -2699,6 +2759,34 @@ Digits only, up to 10. Your own profile shows this number on this phone. Leave i
 Facebook's real number shows. Type digits to show your own.	Показывается реальное число Facebook. Введите цифры, чтобы указать свое значение.
 # context: summary of that row; %1$s is the number typed, already grouped for the language
 Your profile shows %1$s on this phone.	В вашем профиле на этом телефоне отображается %1$s.
+# context: switch title under News feed; on, your own Facebook friends list is kept on this phone each time you scroll it to the end, so you can see who is no longer on it
+Keep track of your friends list	Следить за списком друзей
+# context: summary of that switch; Profile > Friends > All friends is the path to the list in Facebook, so use Facebook's own names for those screens in your language
+Each time you scroll your own Profile > Friends > All friends list to its end, keeps a copy on this phone and tells you who's no longer on it since the time before. Someone who unfriended you, someone you unfriended and a closed account all show the same way. Nothing leaves your phone.	Каждый раз, когда вы прокручиваете свой список в разделе Профиль > Друзья > Все друзья до конца, на этом телефоне сохраняется его копия, и вы узнаёте, кого в нём больше нет с прошлого раза. Тот, кто удалил вас из друзей, тот, кого удалили вы, и закрытый аккаунт выглядят одинаково. Ничто не покидает ваш телефон.
+# context: row title and list title; the people who were on your Facebook friends list and aren't any more
+Friends no longer on your list	Друзья, которых больше нет в списке
+# context: summary of that row
+People who were on your friends list one time you scrolled it to the end and weren't the next. Tap one to open their profile.	Люди, которые были в вашем списке друзей, когда вы однажды прокрутили его до конца, и которых не было в следующий раз. Нажмите на человека, чтобы открыть его профиль.
+# context: toast the first time your friends list is kept; %1$d is how many friends are on it
+Hushfacebook kept a copy of your %1$d friends. Next time you scroll the list to its end, it tells you who's no longer on it.	Hushfacebook сохранил копию списка ваших друзей (%1$d). Когда вы в следующий раз прокрутите список до конца, он скажет, кого в нём больше нет.
+# context: toast; %1$s is one person's name
+%1$s is no longer on your friends list.	%1$s больше нет в вашем списке друзей.
+# context: toast; %1$s is two or three people's names separated by commas
+No longer on your friends list: %1$s.	Больше нет в вашем списке друзей: %1$s.
+# context: toast; %1$s is three people's names separated by commas, %2$d how many other people
+No longer on your friends list: %1$s and %2$d more.	Больше нет в вашем списке друзей: %1$s и ещё %2$d.
+# context: toast when tapping a person in that list doesn't open their profile
+Their profile can't open here.	Этот профиль здесь не открывается.
+# context: shown in place of a person's name when Facebook gave none
+Someone without a name	Кто-то без имени
+# context: second line of a person in that list; %1$s is the date they were last seen on your list, %2$s the date they were first missing
+Gone between %1$s and %2$s	Пропал между %1$s и %2$s
+# context: line above that list before your friends list was ever kept
+No copy of your friends list yet.	Копии вашего списка друзей пока нет.
+# context: line above that list; %1$s is a date, %2$d how many friends were on the list then
+Your list was last read to its end on %1$s, with %2$d friends.	Последний раз ваш список прочитан до конца %1$s, друзей: %2$d.
+# context: shown while that list is empty; Keep track of your friends list is the switch's title
+Nobody yet. With Keep track of your friends list on, scroll Profile > Friends > All friends to its end now and then. Anyone who drops off between two of those reads shows up here.	Пока никого. Когда включено «Следить за списком друзей», время от времени прокручивайте Профиль > Друзья > Все друзья до конца. Любой, кто пропадёт между двумя такими прочтениями, появится здесь.
 # context: switch title under Stories; the stories row at the top of Home shown as round pictures
 Round stories tray	Круглая панель Историй
 # context: summary of that switch
@@ -2719,6 +2807,8 @@ Couldn't open Block for this person.	Не удалось открыть экра
 this person	этого человека
 Most viewed on profile Reels	Самые просматриваемые Reels в профиле
 A profile's Reels tab lists its most viewed reels first instead of the newest. Off keeps Facebook's order. Only the reels the tab has loaded are sorted, and a reel with no view count stays after the rest.	На вкладке Reels профиля сначала показываются ролики с наибольшим количеством просмотров, а не самые новые. Если выключено, используется порядок Facebook. Сортируются только загруженные вкладкой Reels; ролики без счетчика просмотров остаются в конце.
+Sort buttons on profile Reels	Кнопки сортировки в Reels профиля
+A profile's Reels tab gets Facebook's own Latest, Most popular and Oldest buttons above its reels, so you can change the order right there. Facebook sorts all of the profile's reels, not only the ones loaded.	На вкладке Reels профиля появляются кнопки самого Facebook Новые, Популярные и Старые над роликами, чтобы менять порядок прямо там. Facebook сортирует все Reels профиля, а не только загруженные.
 Not in this build, so dark mode stays Facebook's dark gray. Morphe Manager doesn't pick it by default. Turn on Expert mode in Manager, choose the %1$s patch and patch again.	В этой сборке этого нет, поэтому в темном режиме сохраняется темно-серый цвет Facebook. Morphe Manager не выбирает этот патч по умолчанию. Включите режим Expert в Manager, выберите патч %1$s и выполните патчинг повторно.
 Cast button on reels	Кнопка трансляции в Reels
 Adds a cast button to reels, under Download. It hands the reel to a casting app you have, such as Web Video Caster, which sends it to your TV.	Добавляет кнопку трансляции в Reels под кнопкой «Скачать». Она передает Reels в установленное приложение для трансляции, например Web Video Caster, которое отправляет видео на телевизор.
@@ -2735,7 +2825,9 @@ Your tab bar will go in this order: %1$s.	Вкладки на панели по�
 Show only watched stories	Показывать только просмотренные Истории
 The Stories tray keeps only the stories you've already watched, so you can find one again. Turn it off to see the new ones. Hide seen stories waits while this is on. Applies when Facebook next loads the tray.	В ленте Историй остаются только те, что вы уже посмотрели, чтобы можно было найти нужную. Выключите, чтобы видеть новые. Пока это включено, «Скрывать просмотренные Истории» не действует. Сработает, когда Facebook снова загрузит ленту.
 Show Posts in search	Показывать «Публикации» в поиске
+Show Videos in search	Показывать «Видео» в поиске
 Puts Posts back in the row over search results, after Reels, so you can see only posts for what you searched.	Возвращает «Публикации» в ряд над результатами поиска, после Reels, чтобы видеть только публикации по вашему запросу.
+Puts Videos in the row over search results, next to Posts, so you can see only videos for what you searched.	Добавляет «Видео» в строку над результатами поиска, рядом с «Публикациями», чтобы видеть только видео по запросу.
 Saved button in search	Кнопка «Сохраненное» в поиске
 Puts a Saved button at the end of the search bar, so your saved posts and videos are one tap away. Restart Facebook to see the change.	Добавляет кнопку «Сохраненное» в конец строки поиска, чтобы сохраненные публикации и видео были в одном касании. Перезапустите Facebook, чтобы увидеть изменения.
 Restore feed sound after opened videos	Возвращать звук Ленты после открытых видео
@@ -2744,6 +2836,14 @@ Hide the Join button on posts	Скрывать кнопку «Вступить»
 Hides the Join button next to the group's name on posts from groups you haven't joined, and the Join group bar under their videos. A change shows on the posts drawn after it.	Скрывает кнопку «Вступить» рядом с названием группы в публикациях из групп, в которые вы не вступили, а также панель «Вступить в группу» под их видео. Изменение видно в публикациях, загруженных после него.
 Hide the X on posts	Скрывать крестик в публикациях
 Takes the X off the top corner of posts in your feed. The three-dot menu next to it stays. A change shows on the posts drawn after it.	Убирает крестик из верхнего угла публикаций в ленте. Меню с тремя точками рядом остаётся. Изменение видно в публикациях, загруженных после него.
+Hide friends' reactions on photos and videos	Скрывать реакции друзей на фото и видео
+Takes away the friend's picture with a reaction on it that Facebook puts on a photo or video when a friend reacted. A change shows on the posts drawn after it.	Убирает фото друга с его реакцией, которое Facebook показывает поверх фото или видео, когда друг отреагировал. Изменение видно в публикациях, загруженных после него.
+Hide who reacted under posts	Скрывать, кто отреагировал на публикации
+Takes away the line under a post that names who reacted, like "Name and others reacted". A change shows on the posts drawn after it.	Убирает строку под публикацией с именами тех, кто отреагировал, например «Имя и другие отреагировали». Изменение видно в публикациях, загруженных после него.
+# context: switch title under News feed; on, a post whose author turned comments off or limited who can comment keeps Facebook's Comment button, so its comments can still be read
+Show Comment on posts with comments off	Показывать «Комментировать» в публикациях с отключёнными комментариями
+# context: summary of that switch; Comment is Facebook's own button name
+Keeps the Comment button on posts whose author turned comments off or limited who can comment, so you can still read the ones already there. A change shows on the posts drawn after it.	Оставляет кнопку «Комментировать» в публикациях, автор которых отключил комментарии или ограничил, кто может комментировать, чтобы вы могли читать уже существующие комментарии. Изменение видно в публикациях, загруженных после него.
 Hide the Reels title	Скрывать заголовок Reels
 Takes the word Reels off the top of the Reels tab. The buttons beside it stay.	Убирает слово Reels в верхней части вкладки Reels. Кнопки рядом остаются.
 Hide Back on opened videos	Скрывать «Назад» у открытых видео
@@ -2759,6 +2859,10 @@ Switches that are on	Включённые переключатели
 Every switch you have on, in one list. Turn one off here and it's off everywhere.	Все включённые вами переключатели в одном списке. Выключите один здесь, и он выключится везде.
 No switches are on yet.	Пока ни один переключатель не включён.
 Turned off lately	Недавно выключенные
+# context: one of three order choices above the Switches that are on list; lists the switches in the order the settings page has them (the other two are A to Z and Newest)
+Page order	Как на странице
+# context: the second order choice there; lists the switches alphabetically by their titles
+A to Z	От А до Я
 Emoji after the logo	Эмодзи после логотипа
 An emoji drawn right after the Facebook logo at the top of Home, in its own colors. Leave it blank for none.	Эмодзи сразу после логотипа Facebook вверху Главной, в собственных цветах. Оставьте поле пустым, если он не нужен.
 No emoji after the logo. Type one to show it there.	Эмодзи после логотипа нет. Введите его, чтобы он появился там.
@@ -2778,9 +2882,9 @@ Hide pictures on the Blocked list	Скрывать фото в списке за
 People you've blocked show without their profile pictures on the Blocking page in Facebook's settings. Reopen the page if it's already open.	Заблокированные вами люди показываются без фото профиля на странице блокировки в настройках Facebook. Если страница уже открыта, откройте её заново.
 Hide Up next on videos	Скрывать «Далее» в видео
 Takes the UP NEXT bar with the next video off the bottom of a video you open from the feed, and the empty space kept for it, so the seek bar stays at the bottom. A change shows from the next video you open.	Убирает полосу ДАЛЕЕ со следующим видео внизу видео, открытого из Ленты, вместе с пустым местом под неё, так что шкала воспроизведения остаётся внизу. Изменение действует со следующего видео, которое вы откроете.
-Icons look soft on this screen. Repatch with the 240-640dpi bundle.	Значки на этом экране выглядят размытыми. Повторите патчинг с пакетом 240-640dpi.
+Icons look soft on this screen. Repatch with the 120-480dpi bundle.	Значки на этом экране выглядят размытыми. Повторите патчинг с пакетом 120-480dpi.
 Icons look soft on this screen	Значки на этом экране выглядят размытыми
-The Facebook you patched has no images made for this screen, so some icons are enlarged. Patch Facebook again from the (arm64-v8a) (240-640dpi) bundle on APKMirror, which has images for every screen.	В пропатченном вами Facebook нет изображений для этого экрана, поэтому некоторые значки увеличены. Пропатчите Facebook заново из пакета (arm64-v8a) (240-640dpi) с APKMirror, в котором есть изображения для любого экрана.
+The Facebook you patched has no images made for this screen, so some icons are enlarged. Patch Facebook again from the (arm64-v8a) (120-480dpi) bundle on APKMirror, which has images for every screen.	В пропатченном вами Facebook нет изображений для этого экрана, поэтому некоторые значки увеличены. Пропатчите Facebook заново из пакета (arm64-v8a) (120-480dpi) с APKMirror, в котором есть изображения для любого экрана.
 Let each post come back once	Показывать каждую публикацию ещё раз
 A post you scrolled past shows up one more time, and scrolling past it again hides it. Fewer posts go missing after a quick scroll.	Публикация, мимо которой вы прокрутили, появится ещё один раз, а если снова прокрутить мимо, она будет скрыта. Так после быстрой прокрутки теряется меньше публикаций.
 There's no Facebook link in what you shared.	В том, чем вы поделились, нет ссылки на Facebook.
@@ -2804,17 +2908,33 @@ Takes the song and effect credits off the line under the poster's name on a stor
 Takes the row of suggested replies off the bottom of a story. The reply box stays. Applies from the next story you open.	Убирает ряд предложенных ответов внизу Истории. Поле ответа остаётся. Действует со следующей открытой Истории.
 Hide the Subscribe button	Скрыть кнопку «Подписаться»
 Takes the Subscribe button off the top of a story. Applies from the next story you open.	Убирает кнопку «Подписаться» вверху Истории. Действует со следующей открытой Истории.
+# context: switch title on the Stories page; the Follow button sits at the top of a story from someone you don't follow
+Hide the Follow button	Скрыть кнопку подписки на автора
+Takes the Follow button off the top of a story from someone you don't follow. Applies from the next story you open.	Убирает кнопку подписки вверху Истории человека, на которого вы не подписаны. Действует со следующей открытой Истории.
+# context: switch title on the Stories page; the reply bar is the row under someone else's story with the repost button, the Send message box and the quick reactions
+Hide the reply bar	Скрыть панель ответа
+# context: description of that switch; Send message is the text box Facebook shows in that row
+Takes the bar off the bottom of other people's stories, with the repost button, the Send message box and the quick reactions. Swiping up doesn't open the reply sheet either. Applies from the next story you open.	Убирает панель внизу чужих Историй вместе с кнопкой репоста, полем «Отправить сообщение» и быстрыми реакциями. Свайп вверх тоже больше не открывает панель ответа. Действует со следующей открытой Истории.
+# context: switch title on the Stories page; Up next is the card Facebook shows over the next stories while it counts down before they play
+Hide the Up next card	Скрыть карточку «Далее»
+Starts the next stories right away, without the Up next card that counts down over the first one. Applies the next time you open stories.	Сразу запускает следующие Истории без карточки «Далее», которая ведёт обратный отсчёт поверх первой. Действует при следующем открытии Историй.
 Hide create story cards	Скрыть карточки создания Истории
-Takes out the card between stories that asks you to make one, including the ones built from photos in your gallery. Applies the next time you open stories.	Убирает карточку между Историями, которая предлагает создать свою, в том числе собранную из фото вашей галереи. Действует при следующем открытии Историй.
+Takes out the cards between stories that ask you to make one, including the full screen card that asks you to continue the story with photos from your gallery. Applies the next time you open stories.	Убирает карточки между Историями, которые предлагают создать свою, в том числе полноэкранную карточку, которая предлагает продолжить Историю с фото из вашей галереи. Действует при следующем открытии Историй.
 Progress bar at the bottom	Полоса прогресса внизу
 Shows a thin bar along the bottom of a story that fills as it plays, like the one on Reels.	Показывает внизу Истории тонкую полосу, которая заполняется по мере воспроизведения, как в Reels.
 Seek bar on stories	Полоса перемотки в Историях
+Plain slide between people	Простое перелистывание между людьми
+Swiping to the next or previous person's stories slides them across instead of turning them like a cube. Applies from your next swipe.	При перелистывании к Историям следующего или предыдущего человека они сдвигаются в сторону, а не поворачиваются, как куб. Применяется со следующего перелистывания.
+Show the time on every story	Показывать время на каждой истории
+Stories that leave out how long ago they were posted, like a Page's, show it next to the name the way a friend's story does. Applies from the next story you open.	Истории, где не указано, как давно они опубликованы, например истории Страниц, показывают это рядом с именем, как история друга. Действует со следующей открытой истории.
 Fade the story seek bar	Приглушать полосу перемотки Историй
 Story position	Позиция в Истории
 Shows a bar along the bottom of a video story that you drag to move through it. The story waits while you drag. Progress bar at the bottom makes way for it on video stories.	Показывает внизу видеоистории полосу, которую можно тянуть, чтобы перемещаться по ней. Пока вы тянете, История ждёт. «Полоса прогресса внизу» уступает ей место в видеоисториях.
 With Seek bar on stories on, the bar fades a few seconds after the story starts or you last touched it. A touch or a pause brings it back.	Когда включена «Полоса перемотки в Историях», полоса становится бледнее через несколько секунд после начала Истории или после последнего касания. Касание или пауза возвращают её.
 Clean mode	Чистый режим
 Clean mode button on reels	Кнопка чистого режима в Reels
+Faint Clean mode button	Бледная кнопка чистого режима
+Facebook's button for leaving Clean mode shows faint, so the text in the video under it stays readable. It still works when you tap it.	Кнопка Facebook для выхода из чистого режима становится бледной, и текст в видео под ней остается читаемым. Нажатие на нее по-прежнему работает.
 Adds a Clean mode button to the buttons down the side of a reel. Tap it to hide them, and Clean mode stays on as you swipe. Facebook's own Clean mode button brings them back.	Добавляет кнопку чистого режима к кнопкам сбоку от Reels. Нажмите ее, чтобы скрыть их, и чистый режим останется включенным при пролистывании. Собственная кнопка чистого режима Facebook возвращает их.
 Open chats in Messenger	Открывать чаты в Messenger
 Opens chats in the Messenger app instead of inside Facebook, the Message button on a profile included, while Messenger is installed and enabled. Without Messenger, chats stay in Facebook. Restart Facebook after changing it.	Чаты открываются в приложении Messenger, а не внутри Facebook, в том числе по кнопке «Отправить сообщение» в профиле, пока Messenger установлен и включён. Без Messenger чаты остаются в Facebook. Перезапустите Facebook после изменения.
@@ -2854,12 +2974,26 @@ Bar opacity	Непрозрачность панелей
 How much of their color the see-through bars keep, in percent, from %1$s to %2$s. Lower lets more of the feed and its blur show. Leave it blank for %3$s, or %4$s over the blur.	Сколько своего цвета сохраняют прозрачные панели, в процентах, от %1$s до %2$s. Чем меньше, тем лучше видны Лента и её размытие. Оставьте поле пустым, чтобы использовать %3$s, или %4$s поверх размытия.
 The bars keep %1$s percent of their color, or %2$s percent over the blur. Type a number to change it.	Панели сохраняют %1$s процентов своего цвета, или %2$s процентов поверх размытия. Введите число, чтобы изменить.
 The see-through bars keep %1$s percent of their color.	Прозрачные панели сохраняют %1$s процентов своего цвета.
+# context: row title under Appearance, right under Bar opacity; picks how strongly the see-through top bar and tab bar blur the feed behind them
+Blur strength	Сила размытия
+# context: message of that row's number box; %1$s is 0 (no blur), %2$s the most, %3$s the usual amount
+How much the see-through bars blur the feed behind them, in percent of the usual blur, from %1$s, no blur, to %2$s. Leave it blank for %3$s. The blur needs Android 12 or newer.	Насколько прозрачные панели размывают Ленту за собой, в процентах от обычного размытия, от %1$s, без размытия, до %2$s. Оставьте поле пустым, чтобы использовать %3$s. Размытию нужен Android 12 или новее.
+# context: summary of that row while it's blank
+The see-through bars blur the feed behind them the usual amount. Type a number to change it.	Прозрачные панели размывают Ленту за собой как обычно. Введите число, чтобы изменить.
+# context: summary of that row when it's 0
+The see-through bars show the feed behind them sharp, with no blur.	Прозрачные панели показывают Ленту за собой чётко, без размытия.
+# context: summary of that row; %1$s is the number typed
+The see-through bars blur the feed behind them %1$s percent of the usual amount.	Прозрачные панели размывают Ленту за собой на %1$s процентов от обычного.
 Tab bar width	Ширина панели вкладок
 Percent of the screen's width, from %1$s to %2$s. The icons grow and shrink with it. Leave it blank for %3$s.	Процент ширины экрана, от %1$s до %2$s. Значки увеличиваются и уменьшаются вместе с ней. Оставьте поле пустым, чтобы использовать %3$s.
 The rounded tab bar is %1$s percent of the screen wide.	Ширина скруглённой панели вкладок: %1$s процентов ширины экрана.
 Tab bar height	Высота панели вкладок
 Percent of its full height the rounded tab bar keeps, from %1$s to %2$s, trimmed above and below the icons. Over 100 makes it taller, mostly toward the bottom of the screen. Leave it blank for %3$s.	Сколько процентов полной высоты сохраняет скруглённая панель вкладок, от %1$s до %2$s, с обрезкой сверху и снизу от значков. Больше 100 делает её выше, в основном к нижнему краю экрана. Оставьте поле пустым, чтобы использовать %3$s.
 The rounded tab bar keeps %1$s percent of its height.	Скруглённая панель вкладок сохраняет %1$s процентов своей высоты.
+# context: switch title under Appearance, right under Tab bar height; gives the rounded tab bar a glass look
+Glass tab bar	Стеклянная панель вкладок
+# context: description of that switch; Rounded tab bar is the switch a few rows above it, the pill is that rounded tab bar, and the highlight is the faint pill behind the selected tab's icon
+With Rounded tab bar on, the pill gets a light glass edge and a soft shadow, and the highlight behind the tab you're on slides over when you pick another tab.	Когда включена Скруглённая панель вкладок, у панели появляется светлый стеклянный край и мягкая тень, а подсветка за открытой вкладкой плавно переезжает на вкладку, которую вы выберете.
 # context: title of a row under About that picks how long a dot marks settings an update added
 Mark new settings	Отмечать новые настройки
 # context: choice in that row; the dot goes once the page holding the setting is left
@@ -2889,10 +3023,20 @@ A small label at the top of Reels shows the minutes you've watched. Time on othe
 %1$d min	%1$d мин
 Hide the tab bar on the Reels tab	Скрывать панель вкладок на вкладке Reels
 The tab bar goes away while the Reels tab is open, and the reel gets the whole screen. The other tabs keep the bar. Restart Facebook to see the change.	Панель вкладок исчезает, пока открыта вкладка Reels, и рилс занимает весь экран. На остальных вкладках панель остаётся. Перезапустите Facebook, чтобы увидеть изменения.
+Hide the line along the tab bar	Скрывать линию у панели вкладок
+The thin line Facebook draws along the edge of the tab bar goes away on every tab. Tap a tab to see the change.	Тонкая линия, которую Facebook рисует по краю панели вкладок, исчезает на всех вкладках. Нажмите на любую вкладку, чтобы увидеть изменения.
+# context: switch title on the tab bar settings page; a group is a Facebook group's page; the tab bar is the row of Home, Reels, Groups... tabs
+Keep the tab bar in groups	Оставлять панель вкладок в группах
+# context: summary of that switch; "along the bottom" means at the bottom edge of the screen
+A group you open keeps the tab bar along the bottom, so a tap takes you straight to another tab. Works while the tab bar is at the bottom. Open a group to see the change.	В открытой группе панель вкладок остаётся внизу, так что одно нажатие сразу переводит на другую вкладку. Работает, пока панель вкладок внизу. Откройте группу, чтобы увидеть изменение.
 Playback speed in the post menu	Скорость воспроизведения в меню публикации
 A feed or Watch video's 3-dot menu gets Playback speed, from 0.5x to 3x, live videos too. Off by default, since it hasn't been tried on a real account yet.	В меню с тремя точками у видео в Ленте или Watch появляется пункт «Скорость воспроизведения» от 0,5x до 3x, в том числе для прямых эфиров. По умолчанию выключено, поскольку функция еще не проверялась на реальном аккаунте.
 Double tap to skip on feed videos	Перемотка двойным нажатием для видео в Ленте
 Double tap the right side of a playing feed video to jump ahead 10 seconds, or the left side to go back 10. Keep tapping to go further. Live videos work too when they can be rewound. One tap on a side still opens the video, a moment later than usual. With Tap to play on, it needs Inline feed video controls on too.	Дважды нажмите на правую часть воспроизводимого видео в Ленте, чтобы перемотать на 10 секунд вперед, или на левую, чтобы вернуться на 10 секунд назад. Продолжайте нажимать, чтобы перемотать дальше. Прямые эфиры тоже поддерживаются, если их можно перематывать назад. Одно нажатие на край по-прежнему открывает видео, но чуть позже обычного. Если включено воспроизведение по нажатию, необходимо также включить встроенные элементы управления видео в Ленте.
+# context: switch title under Video playback; a tap on a video in the news feed brings up a pause button in the middle of the video instead of opening it
+Tap shows a pause button on feed videos	Нажатие показывает кнопку паузы на видео в Ленте
+# context: description of that switch; Reels is Facebook's full-screen video viewer, keep the name; the quoted switch names match their own rows
+Tapping a feed video shows a pause button in its middle and the video keeps playing, so a tap doesn't open it in Reels. Tap the button to pause or play. Tap the video again while the button shows to open it. Ads keep their own controls. With Tap to play on, it needs Inline feed video controls on too.	При нажатии на видео в Ленте в его центре появляется кнопка паузы, а видео продолжает воспроизводиться, поэтому нажатие не открывает его в Reels. Нажмите на кнопку, чтобы поставить видео на паузу или продолжить. Нажмите на видео еще раз, пока видна кнопка, чтобы открыть его. Для рекламы сохраняются собственные элементы управления. Если включено воспроизведение по нажатию, необходимо также включить встроенные элементы управления видео в Ленте.
 Show only comments that match	Показывать только подходящие комментарии
 While the search box holds words, comments without them are hidden. Clearing the box brings them back.	Пока в поле поиска есть слова, комментарии без них скрыты. Если очистить поле, они вернутся.
 Queue reel saves	Очередь сохранения Reels
@@ -2935,7 +3079,7 @@ Interested	Интересно
 # context: a kind of row in a post's 3-dot menu, offered in the list of rows to hide: Facebook's row asking for fewer posts like this one
 Not interested	Неинтересно
 # context: a kind of row in a post's 3-dot menu, offered in the list of rows to hide: Facebook's row that opens its feed preferences
-Manage your Feed	Управление Лентой
+Manage your Feed / Your algorithm	Управление Лентой / Ваш алгоритм
 # context: a kind of row in a post's 3-dot menu, offered in the list of rows to hide: Facebook's row that reports the post
 Report	Пожаловаться
 # context: a kind of row in a post's 3-dot menu, offered in the list of rows to hide: Facebook's row that plays the video on a TV
@@ -3001,3 +3145,248 @@ Move seen stories to the end	Перемещать просмотренные И�
 Stories you've already watched move to the end of the Stories tray, after the ones you haven't. Hide seen stories goes first while it's on. Applies when Facebook next loads the tray.	Уже просмотренные Истории переходят в конец панели Историй, после непросмотренных. Пока включено «Скрывать просмотренные Истории», оно действует первым. Применяется при следующей загрузке панели Facebook.
 Skip location prompts	Пропускать запросы геолокации
 Facebook's page asking you to allow Location Services, the one with Skip and Continue, doesn't show. Location you turn on yourself still works.	Экран Facebook с просьбой разрешить службы геолокации, тот, где «Пропустить» и «Продолжить», не показывается. Геолокация, которую вы включаете сами, по-прежнему работает.
+# context: switch title under Stories; on, a tap on a reaction at the bottom of a story asks first
+Ask before reacting to a story	Спрашивать перед реакцией на Историю
+# context: summary of that switch
+A tap on a reaction at the bottom of a story asks first, and the story waits. Only Continue sends the reaction.	Нажатие на реакцию внизу Истории сначала спрашивает, и История ждёт. Только «Продолжить» отправляет реакцию.
+# context: the question shown after a tap on a reaction at the bottom of a story; Continue sends the reaction, Cancel leaves it
+React to this story?	Отреагировать на эту Историю?
+# context: In-app proxy, an HTTP proxy address (host:port) Facebook's connections go through
+In-app proxy	Прокси в приложении
+The address and port of an HTTP proxy for Facebook's connections, like %1$s. The local proxy port of a VLESS or V2Ray app such as v2rayNG works here. Leave it blank to connect the way your phone does.	Адрес и порт HTTP-прокси для соединений Facebook, например %1$s. Подойдёт локальный порт прокси приложения VLESS или V2Ray, например v2rayNG. Оставьте пустым, чтобы подключаться как обычно на телефоне.
+Type an HTTP proxy's address and port, like %1$s.	Введите адрес и порт HTTP-прокси, например %1$s.
+Facebook connects the way your phone does. Type a proxy's address and port to send its connections through it.	Facebook подключается так же, как телефон. Введите адрес и порт прокси, чтобы его соединения шли через него.
+Facebook's connections go through the proxy at %1$s.	Соединения Facebook идут через прокси %1$s.
+# context: switch title on the Downloads page; on, a tap on a download button asks first
+Ask before downloading	Спрашивать перед скачиванием
+A reel's Download button, the Download button under a post and a video's Download to phone ask first, so a stray tap saves nothing. With Choose quality on each save on, a video's list of qualities does the asking.	Кнопка «Скачать» у Reels, кнопка «Скачать» под публикацией и «Скачать на телефон» у видео сначала спрашивают, так что случайное нажатие ничего не сохранит. Если включено «Выбирать качество при каждом сохранении», для видео вопросом служит список качества.
+# context: the question over the screen after a tap on a download button, answered Continue or Cancel
+Start this download?	Начать это скачивание?
+# context: the settings row that opens a file picker for a font holding emoji
+Emoji font file	Файл шрифта эмодзи
+# context: the settings row that deletes the saved emoji font and goes back to the phone's emoji
+Remove emoji font file	Удалить файл шрифта эмодзи
+# context: under Remove emoji font file while Use the phone's emoji is on
+Removes the saved emoji font file. Restart Facebook to use your phone's emoji.	Удаляет сохраненный файл шрифта эмодзи. Перезапустите Facebook, чтобы использовать эмодзи телефона.
+# context: under Remove emoji font file while Use the phone's emoji is off
+Removes the saved emoji font file. Use the phone's emoji stays off.	Удаляет сохраненный файл шрифта эмодзи. Настройка «Использовать эмодзи телефона» остается выключенной.
+# context: under Emoji font file with nothing picked; %1$d is a number of megabytes
+No file chosen. Choose a .ttf or .otf emoji font of up to %1$d MB.	Файл не выбран. Выберите шрифт эмодзи .ttf или .otf размером не более %1$d МБ.
+# context: under Emoji font file; %1$s is the file's name
+Selected %1$s. Emoji changes apply after restarting Facebook.	Выбран %1$s. Изменения эмодзи вступят в силу после перезапуска Facebook.
+# context: under Emoji font file while the switch is off; %1$s is the file's name
+Selected %1$s. Use the phone's emoji is off. Turn it on and restart Facebook to use this file.	Выбран %1$s. Настройка «Использовать эмодзи телефона» выключена. Включите ее и перезапустите Facebook, чтобы использовать этот файл.
+# context: toast after an emoji font is picked; %1$s is the file's name
+Selected %1$s. Restart Facebook to apply the emoji change.	Выбран %1$s. Перезапустите Facebook, чтобы применить изменение эмодзи.
+# context: toast after an emoji font is picked while the switch is off; %1$s is the file's name
+Selected %1$s. Turn on Use the phone's emoji and restart Facebook to use it.	Выбран %1$s. Включите «Использовать эмодзи телефона» и перезапустите Facebook, чтобы применить его.
+# context: under Emoji font file while the picked file is copied
+Copying the emoji font file	Копирование файла шрифта эмодзи
+# context: toast when the file picked as an emoji font isn't a font
+That isn't a .ttf or .otf font file. Your emoji didn't change.	Это не файл шрифта .ttf или .otf. Эмодзи не изменены.
+# context: toast when the emoji font is too large; %1$d is a number of megabytes
+That font file is over %1$d MB. Your emoji didn't change.	Размер файла шрифта превышает %1$d МБ. Эмодзи не изменены.
+# context: toast when Android can't load the picked emoji font
+Android couldn't use that font file. Your emoji didn't change.	Android не удалось использовать этот файл шрифта. Эмодзи не изменены.
+# context: toast when the font picked as an emoji font is a text font
+That font has no emoji in it. Your emoji didn't change.	В этом шрифте нет эмодзи. Эмодзи не изменены.
+# context: toast when the picked emoji font can't be read
+Couldn't open that file. Your emoji didn't change.	Не удалось открыть этот файл. Эмодзи не изменены.
+# context: toast after Remove emoji font file
+Emoji font file cleared. Restart Facebook to apply the emoji change.	Файл шрифта эмодзи удален. Перезапустите Facebook, чтобы применить изменение эмодзи.
+# context: toast when Remove emoji font file fails
+Couldn't go back to your phone's emoji. Try again.	Не удалось вернуться к эмодзи телефона. Повторите попытку.
+# context: toast when the app holding the emoji font doesn't answer in time
+The app holding that font file is taking too long, so Hushfacebook stopped waiting. Your emoji didn't change.	Приложение, в котором находится файл шрифта, слишком долго не отвечает, поэтому Hushfacebook прекратил ожидание. Эмодзи не изменены.
+Never	Никогда
+Back to Clean mode	Возврат в чистый режим
+When the comments or a menu close	Когда закрываются комментарии или меню
+When the comments or a menu close. A reel you took out of Clean mode goes back into it once whatever you opened over it closes.	Когда закрываются комментарии или меню. Reels, выведенный из чистого режима, возвращается в него, как только закроется то, что вы открыли поверх.
+%1$s. A reel you took out of Clean mode goes back into it once you haven't touched the screen for that long. An open sheet holds the time.	%1$s. Reels, выведенный из чистого режима, возвращается в него, если вы столько времени не касаетесь экрана. Открытая панель останавливает отсчёт.
+Never. A reel you take out of Clean mode stays out until you put it back.	Никогда. Reels, выведенный из чистого режима, остаётся вне его, пока вы не вернёте его сами.
+A reel you take out of Clean mode will stay out until you put it back.	Reels, выведенный из чистого режима, останется вне его, пока вы не вернёте его сами.
+A reel you take out of Clean mode will go back into it when the comments or a menu close.	Reels, выведенный из чистого режима, вернётся в него, когда закроются комментарии или меню.
+A reel you take out of Clean mode will go back into it after %1$d seconds without a touch.	Reels, выведенный из чистого режима, вернётся в него через %1$d секунд без касания.
+Hide New for you on reels	Скрывать «Новое для вас» в Reels
+Takes "New for you", and other reasons Facebook gives for showing you a reel, off the line under its author, so the date and the song show right away. A change shows from the next reel.	Убирает «Новое для вас» и другие причины, по которым Facebook показывает вам Reels, из строки под именем автора, чтобы дата и песня были видны сразу. Изменение применяется начиная со следующего Reels.
+# context: switch title under Comments and writing; it turns Facebook's own comment translation on for every comment as it loads
+Translate every comment	Переводить все комментарии
+# context: description of that switch; See translation is the name of Facebook's own link under a comment that translates it on request
+Comments in another language show Facebook's translation as they load, as if you'd tapped See translation on each one.	Комментарии на другом языке сразу при загрузке показываются в переводе Facebook, как если бы вы нажали «Посмотреть перевод» под каждым.
+# context: switch title under Downloads; holding a finger on a photo opened full screen from a Marketplace listing saves that photo to the phone
+Long press to save Marketplace photos	Сохранять фото Marketplace долгим нажатием
+# context: description of that switch; Save any photo is the title of the Downloads switch it needs, Marketplace is Facebook's buy-and-sell section
+With Save any photo on, a long press on a photo you open from a Marketplace listing saves it.	Когда включено «Сохранять любые фото», долгое нажатие на фото, открытое из объявления Marketplace, сохраняет его.
+# context: the eight switches under Hide posts with words you choose and Hide link posts that pick where each hides; Home, the Reels tab, the Groups tab and Pages are Facebook's own names for them
+Your words on Home	Ваши слова на Главной
+Your words on the Reels tab	Ваши слова во вкладке Reels
+Your words in groups	Ваши слова в группах
+Your words on profiles and Pages	Ваши слова в профилях и на Страницах
+Link posts on Home	Публикации со ссылками на Главной
+Link reels on the Reels tab	Reels со ссылками во вкладке Reels
+Link posts in groups	Публикации со ссылками в группах
+Link posts on profiles and Pages	Публикации со ссылками в профилях и на Страницах
+Posts on Home, the feed Facebook opens on.	Публикации на Главной, в ленте, с которой открывается Facebook.
+Reels on the Reels tab, going by their captions.	Видео во вкладке Reels, по их подписи.
+Posts in a group's feed, on the Groups tab and in a member's posts in a group. Posts waiting for an admin stay.	Публикации в ленте группы, во вкладке «Группы» и в публикациях участника в группе. Публикации, ожидающие администратора, остаются.
+Posts on people's profiles and on Pages.	Публикации в профилях людей и на Страницах.
+# context: the search results switches under Hide posts with words you choose and Hide link posts, which start off; search results is Facebook's own name for the page a search opens
+Your words in search results	Ваши слова в результатах поиска
+Link posts in search results	Публикации со ссылками в результатах поиска
+Posts in search results. Off to begin with, so what you search for still shows.	Публикации в результатах поиска. Сначала выключено, чтобы то, что вы ищете, по-прежнему показывалось.
+# context: title of the list under Video quality that picks how much of a video loads before it starts and while it plays
+Video buffer	Буфер видео
+# context: the three sizes in the Video buffer list, from the least loaded ahead to the most
+Low	Низкий
+Medium	Средний
+Maximum	Максимальный
+# context: the line under Video buffer for each size, and for Facebook's choice
+Videos start once half a second has loaded, and load less ahead.	Видео запускаются, когда загружено полсекунды, и подгружают меньше наперёд.
+Videos wait for 1.5 seconds to load before they start, and load more ahead.	Видео ждут загрузки 1,5 секунды перед запуском и подгружают больше наперёд.
+Videos wait for 3 seconds to load before they start, and load up to a minute ahead.	Видео ждут загрузки 3 секунд перед запуском и подгружают до минуты наперёд.
+Facebook decides how much of a video loads before and while it plays.	Facebook сам решает, сколько видео загружается до и во время воспроизведения.
+# context: what importing a settings file will do to the Video buffer list; %1$s is Low, Medium or Maximum
+Facebook will decide how much of a video loads.	Facebook будет сам решать, сколько видео загружается.
+Video buffer will be set to %1$s.	Буфер видео будет установлен на %1$s.
+Recently watched in the Menu	«Недавно просмотренное» в меню
+Adds a Recently watched row at the end of Settings and privacy in Facebook's Menu. It opens the list that Remember what you watch keeps.	Добавляет пункт «Недавно просмотренное» в конец раздела «Настройки и конфиденциальность» в меню Facebook. Он открывает список, который ведет «Запоминать просмотренное».
+Recently watched can't open here.	Здесь нельзя открыть «Недавно просмотренное».
+Header text font	Шрифт текста вверху
+Bold	Жирный
+Regular	Обычный
+Serif	С засечками
+Script	Рукописный
+Monospace	Моноширинный
+Your font	Ваш шрифт
+The bold font the words have always had.	Жирный шрифт, которым текст был всегда.
+The phone's font at its regular weight.	Шрифт телефона обычной толщины.
+A bold font with serifs, like a newspaper's.	Жирный шрифт с засечками, как в газете.
+Joined-up handwriting.	Слитный рукописный почерк.
+Every letter the same width, like a typewriter.	Все буквы одной ширины, как на печатной машинке.
+The font file picked under Font file, in bold. Bold until one is picked.	Файл, выбранный в «Файл шрифта», жирным. Жирный, пока файл не выбран.
+Header text font will be set to %1$s.	Для шрифта текста вверху будет установлено: %1$s.
+Hide songs under names	Скрывать песни под именами
+The line under the poster's name leaves out the song a post plays, with no gap where it was.	Строка под именем автора не показывает песню, которая играет в публикации, и на ее месте не остается пробела.
+Bold post times	Время публикации жирным
+The time or date under the poster's name is bold, like the name.	Время или дата под именем автора выделены жирным, как и имя.
+Show full names	Показывать имена полностью
+A long name at the top of a post wraps onto the next line instead of ending in "...". A name that fits still takes one line.	Длинное имя вверху публикации переносится на следующую строку, а не обрывается на «...». Имя, которое помещается, по-прежнему занимает одну строку.
+Dark box behind feed video names	Темная подложка под именами на видео в ленте
+When a video in your feed has the poster's name on top of the video, that name and the date under it sit on the same dark box. A change shows on the posts drawn after it.	Когда видео в ленте показывает имя автора поверх видео, это имя и дата под ним лежат на той же темной подложке. Изменение видно на публикациях, загруженных после него.
+Quality settings	Настройки качества
+Request community note	Запросить заметку сообщества
+Something went wrong	Что-то пошло не так
+# context: the Mark all notifications as read row under Notifications and its toasts (Discussion #338)
+Mark all notifications as read	Отметить все уведомления как прочитанные
+Clears every unread dot in the Notifications tab at once, like Mark all as read in the three-dot menu there, which some accounts don't have.	Убирает сразу все отметки непрочитанного на вкладке «Уведомления», как пункт «Отметить все как прочитанные» в меню с тремя точками, которого у некоторых аккаунтов нет.
+All your notifications are marked as read.	Все уведомления отмечены как прочитанные.
+Nothing was marked, since Facebook didn't say who's signed in. Open the Notifications tab once, then try again.	Ничего не отмечено, потому что Facebook не сообщил, кто вошёл в аккаунт. Откройте вкладку «Уведомления» один раз и попробуйте снова.
+This build can't mark notifications as read.	Эта сборка не может отмечать уведомления как прочитанные.
+Facebook couldn't mark your notifications as read. Try again in a moment.	Facebook не смог отметить уведомления как прочитанные. Попробуйте ещё раз чуть позже.
+# context: Share to Facebook chats, a switch on the Chats page and the share target it adds; the notes are short toasts
+Share to Facebook chats	Поделиться в чатах Facebook
+Adds Facebook chats to Android's share menu. A photo or video you share there is saved to your gallery and text is copied, then your chats open so you can pick one and send it.	Добавляет чаты Facebook в меню «Поделиться» Android. Фото или видео, которым вы там делитесь, сохраняется в галерею, а текст копируется, после чего открываются ваши чаты, чтобы вы выбрали один и отправили.
+Share to Facebook chats is off.	Поделиться в чатах Facebook отключено.
+Nothing in it to send.	Нечего отправить.
+Couldn't save it to your gallery.	Не удалось сохранить в галерею.
+Copied and saved. Paste and attach in a chat.	Скопировано и сохранено. Вставьте в чат и прикрепите.
+Saved to your gallery. Attach it in a chat.	Сохранено в галерее. Прикрепите в чате.
+Copied. Pick a chat and paste it.	Скопировано. Выберите чат и вставьте.
+Open your chats to pick one.	Откройте чаты и выберите один.
+Post date after the caption	Дата публикации после подписи
+With Show the post date on reels on, puts the date at the end of the caption instead of under the name, where the song and other labels crowd it. A change shows from the next reel.	Когда включено «Показывать дату публикации в Reels», дата ставится в конце подписи, а не под именем, где ее теснят песня и другие метки. Изменение применяется начиная со следующего Reels.
+Fill every reel	Растягивать все Reels на весь экран
+With Fill the screen with reels on, every reel fills the screen, even when that cuts a lot off the edges. Made for foldables and tablets, where most reels would keep their bars.	Когда включено «Растягивать Reels на весь экран», каждый ролик Reels заполняет экран, даже если края сильно обрезаются. Для складных телефонов и планшетов, где у большинства Reels иначе остаются полосы.
+Chat background	Фон чатов
+Last chat's background	Фон последнего чата
+A color code (#RRGGBB) for the space behind the messages in every chat, like #1E3A5F. Two codes, like #1E3A5F #6A1B9A, fade from one to the other. Only this phone sees it. Leave it blank for Facebook's own.	Код цвета (#RRGGBB) для области за сообщениями во всех чатах, например #1E3A5F. Два кода, например #1E3A5F #6A1B9A, плавно переходят один в другой. Его видит только этот телефон. Оставьте поле пустым, чтобы использовать фон Facebook.
+A color code (#RRGGBB) for %1$s only, like #1E3A5F. Two codes fade from one to the other. Leave it blank and it takes the chat background above.	Код цвета (#RRGGBB) только для %1$s, например #1E3A5F. Два кода плавно переходят один в другой. Оставьте поле пустым, и будет использоваться фон чатов выше.
+Chats keep Facebook's background. Type a color code to change it on this phone only.	Чаты сохраняют фон Facebook. Введите код цвета, чтобы изменить его только на этом телефоне.
+Chats are %1$s behind the messages, on this phone only. Nobody in the chat is told.	За сообщениями в чатах цвет %1$s, только на этом телефоне. Никто в чате об этом не узнает.
+Open a chat, then come back here to give it a color of its own.	Откройте чат, затем вернитесь сюда, чтобы задать ему собственный цвет.
+%1$s, the last chat you opened, takes the chat background above. Type a color code to give it its own.	%1$s, последний открытый чат, использует фон чатов выше. Введите код цвета, чтобы задать ему собственный.
+%1$s, the last chat you opened, is %2$s.	%1$s, последний открытый чат, имеет цвет %2$s.
+Type one color code, or two for a fade from top to bottom.	Введите один код цвета или два для перехода сверху вниз.
+Hide the AI content label on reels	Скрывать метку «Контент ИИ» в Reels
+Takes the "AI content" or "AI info" label off reels Facebook marks as made with AI. A change shows from the next reel.	Убирает метку «Контент ИИ» или «Информация об ИИ» с Reels, которые Facebook отмечает как созданные с помощью ИИ. Изменение применяется начиная со следующего Reels.
+The %1$s row will be set to %2$s.	В строке «%1$s» будет %2$s.
+The %1$s row will go back to its default.	Строка «%1$s» вернётся к значению по умолчанию.
+Save files to Downloads	Сохранять файлы в «Загрузки»
+A PDF, document or other file you download from a post goes to your phone's Downloads folder, where a file manager can open it. Off, Facebook keeps it where no file manager can reach it.	PDF, документ или другой файл, который вы скачиваете из публикации, попадает в папку «Загрузки» на телефоне, где его откроет файловый менеджер. Если функция выключена, Facebook хранит его там, куда не добраться ни одному файловому менеджеру.
+Hide hashtags in reel captions	Скрывать хештеги в подписях Reels
+Takes the hashtags off reel captions, like the block of tags at the end. A hashtag that's part of a sentence stays. A change shows from the next reel.	Убирает хештеги из подписей Reels, например блок тегов в конце. Хештег, который входит в предложение, остаётся. Изменение применяется начиная со следующего Reels.
+Keep the keyboard closed when comments open	Не открывать клавиатуру при открытии комментариев
+Comments open without the keyboard popping up, even on a post with no comments yet. Tap the comment box when you want to write.	Комментарии открываются без всплывающей клавиатуры, даже у публикации, где ещё нет комментариев. Нажмите на поле комментария, когда захотите написать.
+Post text doesn't open comments	Текст публикации не открывает комментарии
+A tap on a post's text no longer opens its comments. The Comment button still does.	Нажатие на текст публикации больше не открывает её комментарии. Кнопка «Комментировать» по-прежнему их открывает.
+Settings language	Язык настроек
+Same as Facebook	Как в Facebook
+Show feed reels uncropped	Показывать Reels в Ленте без обрезки
+Reels in your feed show the whole picture at their own shape, instead of cut down to Facebook's frame. Reels drawn after a change pick it up.	Reels в Ленте показывают всё изображение в своих пропорциях, а не обрезаются под рамку Facebook. Изменение применяется к Reels, отображенным после его внесения.
+Remix this reel	Сделать ремикс этого ролика
+Hold the profile tab for Activity log	Удерживайте вкладку профиля для журнала действий
+Press and hold the profile tab to open your Activity log instead of switching accounts. On accounts with a Menu tab in its place, that tab does it. You can still switch accounts from the Menu.	Удерживайте вкладку профиля, чтобы открыть журнал действий вместо смены аккаунта. В аккаунтах, где на её месте вкладка «Меню», это делает она. Сменить аккаунт по-прежнему можно в Меню.
+React to this comment?	Отреагировать на этот комментарий?
+Hide reactions on a held comment	Скрывать реакции при удержании комментария
+Hide Reply on a held comment	Скрывать «Ответить» при удержании комментария
+Hide Copy on a held comment	Скрывать «Копировать» при удержании комментария
+Hide Report on a held comment	Скрывать «Пожаловаться» при удержании комментария
+Hide the Hide comment option	Скрывать пункт «Скрыть комментарий»
+Holding a comment no longer shows the row of reactions above it. Like under the comment still works.	При удержании комментария над ним больше не появляется строка реакций. «Нравится» под комментарием по-прежнему работает.
+Holding a comment no longer offers Reply. The Reply under the comment stays.	При удержании комментария больше не предлагается «Ответить». Кнопка «Ответить» под комментарием остаётся.
+Holding a comment no longer offers Copy.	При удержании комментария больше не предлагается «Копировать».
+Holding a comment no longer offers Report comment or Report to group admins.	При удержании комментария больше не предлагаются «Пожаловаться на комментарий» и «Пожаловаться администраторам группы».
+Holding a comment no longer offers Hide comment. A held comment left with nothing to offer does nothing at all.	При удержании комментария больше не предлагается «Скрыть комментарий». Если у комментария не осталось ни одного пункта, удержание ничего не делает.
+Hide Send message under posts	Скрывать «Отправить сообщение» под публикациями
+The Messenger Send message bar some posts get after a moment, under the post and over its reactions, goes away. Like, Comment, Share and Send stay.	Полоса Messenger «Отправить сообщение», которая через мгновение появляется у некоторых публикаций под публикацией и над её реакциями, исчезает. «Нравится», «Комментировать», «Поделиться» и «Отправить» остаются.
+App icon	Значок приложения
+Facebook's own	Собственный значок Facebook
+Hushfacebook white on black	Hushfacebook белым на чёрном
+Hushfacebook black on white	Hushfacebook чёрным на белом
+White on black	Белым на чёрном
+Black on white	Чёрным на белом
+As patched	Как при патчинге
+The icon Morphe drew when you patched. Another pick shows once you leave Facebook.	Значок, который Morphe нарисовал при патчинге. Другой выбор появится, как только вы выйдете из Facebook.
+%1$s. It shows once you leave Facebook, and you may need to add it to your home screen again from the app drawer.	%1$s. Он появится, как только вы выйдете из Facebook, и, возможно, его придётся снова добавить на главный экран из списка приложений.
+Pick the app icon	Выбор значка приложения
+Hide stories from people	Скрывать Истории людей
+Shows only the stories of Pages you follow in the Stories tray, without people's stories. Your own story stays. Applies when Facebook next loads the tray.	В панели Историй показываются только Истории Страниц, на которые вы подписаны, без Историй людей. Ваша История остаётся. Применяется при следующей загрузке панели Facebook.
+Times on the story seek bar	Время на полосе перемотки Историй
+With Seek bar on stories on, the time so far and the story's length show at the right end of the bar, like 0:03 / 0:15.	Когда включена «Полоса перемотки в Историях», прошедшее время и длина Истории показываются у правого края полосы, например 0:03 / 0:15.
+Hide posts older than	Скрывать публикации старше
+12 hours	12 часов
+1 week	1 неделя
+Posts stay however old they are.	Публикации остаются независимо от возраста.
+Hides posts older than %1$s, going by when each one was posted. Ads stay.	Скрывает публикации старше выбранного срока (%1$s), по времени публикации каждой. Реклама остается.
+The feed won't hide posts for how old they are.	Лента не будет скрывать публикации по возрасту.
+The feed will hide posts older than %1$s.	Лента будет скрывать публикации старше выбранного срока (%1$s).
+Open the full post menu	Открывать полное меню публикации
+A post's 3-dot menu shows all its rows on the first tap, with no extra step to reach the rest.	Меню с тремя точками у публикации показывает все пункты с первого нажатия, без лишнего шага к остальным.
+Ask before adding or following from a profile	Спрашивать перед добавлением в друзья или подпиской из профиля
+A tap on Add friend, Follow or Like at the top of a profile or Page asks first, and only Continue goes ahead.	Нажатие на «Добавить в друзья», «Подписаться» или «Нравится» вверху профиля или Страницы сначала спрашивает, и только «Продолжить» выполняет действие.
+Send a friend request?	Отправить запрос на добавление в друзья?
+Like or unlike this Page?	Поставить или снять отметку «Нравится» для этой Страницы?
+# context: switch title under News feed; Meta Verified is Meta's paid subscription, keep its name; the profile menu is the one behind the three dots on your own profile
+Hide Meta Verified in your profile menu	Скрывать Meta Verified в меню профиля
+# context: summary of that switch; Show your profile is verified is the row Facebook shows in that menu, use Facebook's own words for it in this language
+Takes Show your profile is verified, Meta Verified's offer, out of the menu behind the three dots on your own profile.	Убирает «Покажите, что ваш профиль подтвержден», предложение Meta Verified, из меню за тремя точками в вашем профиле.
+# context: switch title under News feed; professional mode is Facebook's mode for creators, use Facebook's own name for it in this language
+Hide professional mode in your profile menu	Скрывать профессиональный режим в меню профиля
+# context: summary of that switch; Turn on professional mode and Turn off professional mode are rows Facebook shows in that menu, use Facebook's own words for them in this language
+Takes Turn on professional mode out of the menu behind the three dots on your own profile. Turn off professional mode stays.	Убирает «Включить профессиональный режим» из меню за тремя точками в вашем профиле. «Отключить профессиональный режим» остается.
+Search inside profiles and Pages	Поиск внутри профилей и Страниц
+The search button at the top of a profile or Page searches only that profile or Page, so you can find its older posts without scrolling.	Кнопка поиска вверху профиля или Страницы ищет только в этом профиле или на этой Странице, чтобы найти старые публикации без прокрутки.
+Plain emoji in comments	Обычные эмодзи в комментариях
+The sticker button in the comment box opens plain emoji in place of Facebook's stickers. A tap types the emoji into your comment, and nothing is sent until you tap Send.	Кнопка стикеров в поле комментария открывает обычные эмодзи вместо стикеров Facebook. Нажатие вписывает эмодзи в комментарий, и ничего не отправляется, пока вы не нажмёте «Отправить».
+Hide stickers in comments	Скрывать стикеры в комментариях
+The comment box loses its sticker and avatar buttons, and the panel its GIF button opens has no stickers in it, so a stray tap can't post one. With Plain emoji in comments on, the sticker button stays and opens the emoji.	Из поля комментария удаляются кнопки стикеров и аватаров, а в панели, которую открывает кнопка GIF, нет стикеров, так что случайное нажатие не опубликует стикер. Если включены «Обычные эмодзи в комментариях», кнопка стикеров остаётся и открывает эмодзи.
+Facebook was closed. Import the file again.	Facebook был закрыт. Импортируйте файл ещё раз.
+Hide suggested groups in Discover	Скрывать рекомендации групп в разделе «Обзор»
+Leaves the Groups tab's Discover page empty, so there's no suggested group to tap by mistake.	Оставляет страницу «Обзор» на вкладке «Группы» пустой, чтобы не нажать на рекомендованную группу случайно.
+No dot or count on this tab, or by the arrow next to your name at the top of Menu. Menu still shows what's new when you open it.	Без точки и числа на этой вкладке и у стрелки рядом с вашим именем вверху «Меню». «Меню» всё равно показывает новое, когда вы его открываете.
+Hide Message on profiles	Скрыть «Сообщение» в профилях
+Takes the Message button off the top of profiles and Pages, Send a message included. Applies the next time you open a profile.	Убирает кнопку «Сообщение» вверху профилей и Страниц, включая «Отправить сообщение». Применяется при следующем открытии профиля.
+Hide Add friend on profiles	Скрыть «Добавить в друзья» в профилях
+Takes Add friend off the top of profiles of people you can send a request to. Friends, Requested and Respond stay. Applies the next time you open a profile.	Убирает «Добавить в друзья» вверху профилей людей, которым можно отправить запрос. «Друзья», «Запрос отправлен» и «Ответить» остаются. Применяется при следующем открытии профиля.
+Hide Follow on profiles and Pages	Скрыть «Подписаться» в профилях и на Страницах
+Takes the Follow button off the top of profiles and Pages, Following included. A Page's Like stays. Applies the next time you open a profile.	Убирает кнопку «Подписаться» вверху профилей и Страниц, включая «Вы подписаны». «Нравится» на Странице остаётся. Применяется при следующем открытии профиля.

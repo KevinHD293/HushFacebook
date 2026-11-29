@@ -81,12 +81,15 @@ public class ReelDeclutterTest {
         Settings.HIDE_REEL_SHARE_BUTTON.resetToDefault();
         Settings.SHOW_REEL_COMMENT_BUTTON.resetToDefault();
         Settings.SHOW_REEL_POST_DATE.resetToDefault();
+        Settings.REEL_POST_DATE_AFTER_CAPTION.resetToDefault();
+        Settings.HIDE_REEL_NEW_FOR_YOU.resetToDefault();
         Settings.REEL_POST_DATE_STYLE.resetToDefault();
         Settings.HIDE_VIDEO_SUBSCRIBE_BUTTON.resetToDefault();
         Settings.HIDE_REEL_SOUND_BUTTON.resetToDefault();
         Settings.REEL_SPEAKER_ABOVE_MENU.resetToDefault();
         ReelDeclutter.sideSpeaker(null);
         Settings.HIDE_REEL_AUDIO_LINE.resetToDefault();
+        Settings.HIDE_REEL_AI_LABEL.resetToDefault();
         Settings.HIDE_SLOW_CONNECTION_MESSAGE.resetToDefault();
         Settings.HIDE_UP_NEXT.resetToDefault();
         Settings.HIDE_REEL_FULLSCREEN_PILL.resetToDefault();
@@ -94,6 +97,7 @@ public class ReelDeclutterTest {
         Settings.HIDE_SHARED_REEL_FRIEND_SHEET.resetToDefault();
         Settings.SHARED_REELS_ALONE.resetToDefault();
         Settings.PLAY_FEED_REELS_WHOLE.resetToDefault();
+        Settings.LONG_VIDEO_BUTTONS.resetToDefault();
         BaseSettings.DEBUG.resetToDefault();
         FeedFilterCounters.clear();
         HookStatus.clear();
@@ -204,22 +208,59 @@ public class ReelDeclutterTest {
     }
 
     /**
+     * A reel's "AI info" label (#574) leaves its attributions only while its own switch is on: the
+     * chips switch leaves it, every other attribution stays in the order it came, and it comes back
+     * paused, before the settings are ready and once the switch is off again.
+     */
+    @Test
+    public void theAiLabelLeavesTheAttributionsOnlyWhileItsSwitchIsOn() {
+        assertFalse(Settings.HIDE_REEL_AI_LABEL.defaultValue);
+        TypedFeedUnit ai = chip(ReelDeclutter.AI_LABEL_ATTRIBUTION);
+        TypedFeedUnit song = chip(SONG);
+        TypedFeedUnit location = chip(LOCATION);
+        TypedFeedUnit.Unreadable unreadable = new TypedFeedUnit.Unreadable();
+        assertNull("the chips switch took the AI label", ReelDeclutter.filterAiLabel(Arrays.asList(song, ai, location)));
+
+        Settings.HIDE_REEL_CHIPS.save(false);
+        Settings.HIDE_REEL_AI_LABEL.save(true);
+        assertArrayEquals(new Object[]{unreadable, song, location},
+                ReelDeclutter.filterAiLabel(Arrays.asList(unreadable, song, ai, location)));
+        assertArrayEquals(new Object[0], ReelDeclutter.filterAiLabel(Collections.singletonList(ai)));
+        assertNull("a reel without the label got a new list", ReelDeclutter.filterAiLabel(Arrays.asList(song, location)));
+        assertNull(ReelDeclutter.filterAiLabel(Collections.emptyList()));
+        assertNull("not a list", ReelDeclutter.filterAiLabel(new Object()));
+        assertNull(ReelDeclutter.filterAiLabel(null));
+        assertNull("a null model got dropped", ReelDeclutter.filterAiLabel(Arrays.asList(ai, null)));
+        assertEquals(ReelDeclutter.AI_LABEL_ROUTE + ": 2 lists, 5 items, 2 removed. Last reason: "
+                        + ReelDeclutter.AI_LABEL_ATTRIBUTION + ". Removed: " + ReelDeclutter.AI_LABEL_ATTRIBUTION + " 2",
+                line(ReelDeclutter.AI_LABEL_ROUTE));
+
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertNull("the AI label went while paused", ReelDeclutter.filterAiLabel(Arrays.asList(song, ai)));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() -> assertNull("the AI label went before the settings were ready",
+                ReelDeclutter.filterAiLabel(Arrays.asList(song, ai))));
+        Settings.HIDE_REEL_AI_LABEL.save(false);
+        assertNull("turning the switch off didn't bring the AI label back", ReelDeclutter.filterAiLabel(Arrays.asList(song, ai)));
+    }
+
+    /**
      * The Reels tab's own audio line row (#200) is drawn until the switch is on, then not, and it
      * comes back paused, before the settings are ready and once the switch is off again. The chips
      * switch alone doesn't touch it.
      */
     @Test
     public void theReelsTabAudioLineIsDrawnUntilItsSwitchIsOn() {
-        assertFalse("the chips switch took the Reels tab audio line", ReelDeclutter.hideAudioLine());
+        assertFalse("the chips switch took the Reels tab audio line", ReelDeclutter.hideAudioLine(null));
         Settings.HIDE_REEL_AUDIO_LINE.save(true);
-        assertTrue(ReelDeclutter.hideAudioLine());
+        assertTrue(ReelDeclutter.hideAudioLine(null));
         PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
-        assertFalse("the audio line went while paused", ReelDeclutter.hideAudioLine());
+        assertFalse("the audio line went while paused", ReelDeclutter.hideAudioLine(null));
         PauseForTests.resume();
         SettingsContextRule.withoutContext(() -> assertFalse("the audio line went before the settings were ready",
-                ReelDeclutter.hideAudioLine()));
+                ReelDeclutter.hideAudioLine(null)));
         Settings.HIDE_REEL_AUDIO_LINE.save(false);
-        assertFalse("turning the switch off didn't bring the audio line back", ReelDeclutter.hideAudioLine());
+        assertFalse("turning the switch off didn't bring the audio line back", ReelDeclutter.hideAudioLine(null));
         assertEquals(ReelDeclutter.AUDIO_ROUTE + ": 5 lists, 5 items, 1 removed. Last reason: " + ReelDeclutter.AUDIO_LINE
                 + ". Removed: " + ReelDeclutter.AUDIO_LINE + " 1. Kinds: " + ReelDeclutter.AUDIO_LINE + " 5",
                 line(ReelDeclutter.AUDIO_ROUTE));
@@ -249,6 +290,30 @@ public class ReelDeclutterTest {
                 line(ReelDeclutter.EDITS_ROUTE));
     }
 
+    /**
+     * The "Made with Edits" pill over a feed video (#314) goes with the same chips switch as the
+     * caption line, under a route of its own, and comes back paused, before the settings are ready
+     * and once the switch is off.
+     */
+    @Test
+    public void theEditsPillGoesWithTheChipsSwitch() {
+        Settings.HIDE_REEL_CHIPS.save(false);
+        Settings.HIDE_REEL_AUDIO_LINE.save(true);
+        assertFalse("the audio line switch took the Edits pill", ReelDeclutter.hideEditsPill());
+        Settings.HIDE_REEL_CHIPS.save(true);
+        assertTrue(ReelDeclutter.hideEditsPill());
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertFalse("the Edits pill went while paused", ReelDeclutter.hideEditsPill());
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() -> assertFalse("the Edits pill went before the settings were ready",
+                ReelDeclutter.hideEditsPill()));
+        Settings.HIDE_REEL_CHIPS.save(false);
+        assertFalse("turning the switch off didn't bring the Edits pill back", ReelDeclutter.hideEditsPill());
+        assertEquals(ReelDeclutter.EDITS_PILL_ROUTE + ": 5 lists, 5 items, 1 removed. Last reason: " + ReelDeclutter.EDITS_PILL
+                + ". Removed: " + ReelDeclutter.EDITS_PILL + " 1. Kinds: " + ReelDeclutter.EDITS_PILL + " 5",
+                line(ReelDeclutter.EDITS_PILL_ROUTE));
+    }
+
     /** A chips switch that can't be read draws the Edits line, and the report names the hook. */
     @Test
     public void anEditsLineSwitchThatCantBeReadDrawsTheLine() {
@@ -267,7 +332,7 @@ public class ReelDeclutterTest {
     public void aReelsTabAudioLineSwitchThatCantBeReadDrawsTheLine() {
         SettingReadsForTests.breakReads(Settings.HIDE_REEL_AUDIO_LINE);
         try {
-            assertFalse(ReelDeclutter.hideAudioLine());
+            assertFalse(ReelDeclutter.hideAudioLine(null));
         } finally {
             SettingReadsForTests.mend(Settings.HIDE_REEL_AUDIO_LINE);
         }
@@ -533,6 +598,42 @@ public class ReelDeclutterTest {
         assertTrue(ReelDeclutter.showsCommentButton(true));
     }
 
+    /** Button kinds as Facebook's side column names them. */
+    enum ButtonKind { DOTS_3_HORIZONTAL, LIKE, COMMENT, SHARE, BOOKMARK }
+
+    /**
+     * Facebook presets a long video's side column (#525) to the three dots alone. With the switch on,
+     * a preset without Like, Comment, Share or Save is set aside (null) so the builder makes its
+     * usual list. A preset holding any of them, no preset, and the switch off or paused keep it.
+     */
+    @Test
+    public void aLongVideosThreeDotsPresetIsSetAsideOnlyWithTheSwitchOn() {
+        assertFalse(Settings.LONG_VIDEO_BUTTONS.defaultValue);
+        assertFalse("asked as each side column is built, so no restart", Settings.LONG_VIDEO_BUTTONS.rebootApp);
+        java.util.List<ButtonKind> dots = java.util.Collections.singletonList(ButtonKind.DOTS_3_HORIZONTAL);
+        assertSame("off, the preset was set aside", dots, ReelDeclutter.presetButtons(dots));
+
+        Settings.LONG_VIDEO_BUTTONS.save(true);
+        assertNull(ReelDeclutter.presetButtons(dots));
+        assertTrue(HookStatus.report().toString(),
+                HookStatus.report().toString().contains(ReelDeclutter.PRESET_SET_ASIDE + " 1"));
+        for (ButtonKind kept : new ButtonKind[] {ButtonKind.LIKE, ButtonKind.COMMENT, ButtonKind.SHARE, ButtonKind.BOOKMARK}) {
+            java.util.List<ButtonKind> preset = java.util.Arrays.asList(ButtonKind.DOTS_3_HORIZONTAL, kept);
+            assertSame("a preset with " + kept + " was set aside", preset, ReelDeclutter.presetButtons(preset));
+        }
+        assertNull(ReelDeclutter.presetButtons(null));
+        Object notAList = new Object();
+        assertSame(notAList, ReelDeclutter.presetButtons(notAList));
+
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertSame("paused, the preset was set aside", dots, ReelDeclutter.presetButtons(dots));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() -> assertSame("the preset was set aside before the settings were ready",
+                dots, ReelDeclutter.presetButtons(dots)));
+        Settings.LONG_VIDEO_BUTTONS.save(false);
+        assertSame(dots, ReelDeclutter.presetButtons(dots));
+    }
+
     /**
      * A reel's post date (#296) keeps the server's no until the switch is on, then shows, and the no
      * comes back paused, before the settings are ready, once the switch is off again and when it
@@ -542,26 +643,171 @@ public class ReelDeclutterTest {
     public void thePostDateShowsOnlyWithTheSwitchOn() {
         assertFalse(Settings.SHOW_REEL_POST_DATE.defaultValue);
         assertFalse("asked as each reel's footer is built, so no restart", Settings.SHOW_REEL_POST_DATE.rebootApp);
-        assertTrue(ReelDeclutter.showsPostDate(true));
-        assertFalse(ReelDeclutter.showsPostDate(false));
+        assertTrue(ReelDeclutter.showsPostDate(true, null));
+        assertFalse(ReelDeclutter.showsPostDate(false, null));
         Settings.SHOW_REEL_POST_DATE.save(true);
-        assertTrue(ReelDeclutter.showsPostDate(false));
-        assertTrue(ReelDeclutter.showsPostDate(true));
+        assertTrue(ReelDeclutter.showsPostDate(false, null));
+        assertTrue(ReelDeclutter.showsPostDate(true, null));
         PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
-        assertFalse("the date showed while paused", ReelDeclutter.showsPostDate(false));
+        assertFalse("the date showed while paused", ReelDeclutter.showsPostDate(false, null));
         PauseForTests.resume();
         SettingsContextRule.withoutContext(() ->
-                assertFalse("the date showed before the settings were ready", ReelDeclutter.showsPostDate(false)));
+                assertFalse("the date showed before the settings were ready", ReelDeclutter.showsPostDate(false, null)));
         SettingReadsForTests.breakReads(Settings.SHOW_REEL_POST_DATE);
         try {
-            assertFalse("a switch that can't be read showed the date", ReelDeclutter.showsPostDate(false));
-            assertTrue(ReelDeclutter.showsPostDate(true));
+            assertFalse("a switch that can't be read showed the date", ReelDeclutter.showsPostDate(false, null));
+            assertTrue(ReelDeclutter.showsPostDate(true, null));
         } finally {
             SettingReadsForTests.mend(Settings.SHOW_REEL_POST_DATE);
         }
         Settings.SHOW_REEL_POST_DATE.save(false);
-        assertFalse("turning the switch off didn't take the date away", ReelDeclutter.showsPostDate(false));
-        assertTrue(ReelDeclutter.showsPostDate(true));
+        assertFalse("turning the switch off didn't take the date away", ReelDeclutter.showsPostDate(false, null));
+        assertTrue(ReelDeclutter.showsPostDate(true, null));
+    }
+
+    /**
+     * #503: Facebook's own date after a reel's caption keeps the server's answer until the post date
+     * is on, then stays out so the date shows under the author only, and comes back paused, before
+     * the settings are ready, once the switch is off and when it can't be read. A no stays no.
+     */
+    @Test
+    public void theCaptionDateStaysOutWhileThePostDateShows() {
+        assertTrue("the caption date went with the switch off", ReelDeclutter.captionDateShows(true));
+        assertFalse(ReelDeclutter.captionDateShows(false));
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        assertFalse("the date showed under the caption as well as under the author", ReelDeclutter.captionDateShows(true));
+        assertFalse(ReelDeclutter.captionDateShows(false));
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertTrue("the caption date went while paused", ReelDeclutter.captionDateShows(true));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() ->
+                assertTrue("the caption date went before the settings were ready", ReelDeclutter.captionDateShows(true)));
+        SettingReadsForTests.breakReads(Settings.SHOW_REEL_POST_DATE);
+        try {
+            assertTrue("a switch that can't be read took the caption date", ReelDeclutter.captionDateShows(true));
+        } finally {
+            SettingReadsForTests.mend(Settings.SHOW_REEL_POST_DATE);
+        }
+        Settings.SHOW_REEL_POST_DATE.save(false);
+        assertTrue("turning the switch off didn't bring the caption date back", ReelDeclutter.captionDateShows(true));
+    }
+
+    /**
+     * #490: Post date after the caption moves the date to Facebook's row after a reel's caption,
+     * away from the song and the labels that crowd the line under the author. With it and the post
+     * date on, that row shows on every reel with a caption and the line under that reel's author is
+     * Facebook's own again: no date, the song first and scrolling, the reason free to take the line,
+     * New for you where Facebook puts it, and Hide the audio line on reels hiding the whole line.
+     * With the post date off, paused, or once it's off again, it changes nothing.
+     */
+    @Test
+    public void thePostDateMovesAfterTheCaptionWithItsSwitch() {
+        assertFalse(Settings.REEL_POST_DATE_AFTER_CAPTION.defaultValue);
+        assertFalse("asked as each reel's caption and footer are built, so no restart",
+                Settings.REEL_POST_DATE_AFTER_CAPTION.rebootApp);
+        String song = "Some Band" + ReelDeclutter.DOT + "Original audio";
+        TreeJNI story = new TreeJNI().with("creation_time", System.currentTimeMillis() / 1000 - 21L * 24 * 60 * 60)
+                .with("message", new TreeJNI().with("text", "Sunset at the lake"));
+
+        Settings.REEL_POST_DATE_AFTER_CAPTION.save(true);
+        assertFalse("the caption date showed with the post date off", ReelDeclutter.captionDateShows(false));
+        assertTrue(ReelDeclutter.captionDateShows(true));
+        assertTrue(ReelDeclutter.showsPostDate(true, story));
+        assertFalse(ReelDeclutter.showsPostDate(false, story));
+
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        assertTrue("the date didn't show after the caption", ReelDeclutter.captionDateShows(false));
+        assertTrue(ReelDeclutter.captionDateShows(true));
+        assertTrue(line(ReelDeclutter.DATE_ROUTE), line(ReelDeclutter.DATE_ROUTE).contains(ReelDeclutter.DATE_AFTER_CAPTION));
+        assertFalse("the date showed under the author as well", ReelDeclutter.showsPostDate(true, story));
+        assertFalse(ReelDeclutter.showsPostDate(false, story));
+        assertTrue(line(ReelDeclutter.DATE_ROUTE), line(ReelDeclutter.DATE_ROUTE).contains(ReelDeclutter.DATE_MOVED_OFF_AUTHOR));
+        assertSame("the song got the date in front of it as well", song, ReelDeclutter.audioLineText(song, story));
+        assertTrue("the song held still for a date it doesn't carry", ReelDeclutter.audioLineScrolls(1));
+        ReelDeclutter.footerStory(story);
+        assertTrue("the reason lost its line to a date that isn't on it", ReelDeclutter.reasonAlone(true));
+        assertEquals("New for you moved for a date that isn't on the line", "[nfy, date, song]", slotted(0));
+        Settings.HIDE_REEL_AUDIO_LINE.save(true);
+        assertTrue("the audio line was drawn for a date that isn't on it", ReelDeclutter.hideAudioLine(story));
+        Settings.HIDE_REEL_AUDIO_LINE.save(false);
+
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertFalse("the caption date showed while paused", ReelDeclutter.captionDateShows(false));
+        assertTrue("the date under the author went while paused", ReelDeclutter.showsPostDate(true, story));
+        PauseForTests.resume();
+
+        Settings.REEL_POST_DATE_AFTER_CAPTION.save(false);
+        assertFalse("turning it off left the date after the caption", ReelDeclutter.captionDateShows(true));
+        assertTrue("turning it off didn't bring the date back under the author", ReelDeclutter.showsPostDate(false, story));
+        assertEquals("3 weeks ago" + ReelDeclutter.DOT + song, ReelDeclutter.audioLineText(song, story));
+    }
+
+    /**
+     * #490: Facebook draws no row after a caption a reel doesn't have, so with Post date after the
+     * caption on, a reel without one showed no date anywhere. Its date stays under the author: the
+     * helper's line, in front of the song with the song held still, beside the reason and ahead of
+     * New for you, and on a hidden audio line. A caption of spaces is none. The next reel on the
+     * thread with a caption has its date after that again, a story that can't be read follows the
+     * switches, and with the date under the author anyway or the post date off a caption changes
+     * nothing.
+     */
+    @Test
+    public void aReelWithNoCaptionKeepsItsDateUnderTheAuthor() {
+        String song = "Some Band" + ReelDeclutter.DOT + "Original audio";
+        long posted = System.currentTimeMillis() / 1000 - 21L * 24 * 60 * 60;
+        TreeJNI bare = new TreeJNI().with("creation_time", posted);
+        TreeJNI blank = new TreeJNI().with("creation_time", posted).with("message", new TreeJNI().with("text", "   "));
+        TreeJNI captioned = new TreeJNI().with("creation_time", posted)
+                .with("message", new TreeJNI().with("text", "Sunset at the lake"));
+        assertFalse(ReelDeclutter.hasCaption(bare));
+        assertFalse("a caption of spaces", ReelDeclutter.hasCaption(blank));
+        assertFalse("a message with no words", ReelDeclutter.hasCaption(new TreeJNI().with("message", new TreeJNI())));
+        assertTrue(ReelDeclutter.hasCaption(captioned));
+        assertFalse(ReelDeclutter.hasCaption(null));
+        assertFalse(ReelDeclutter.hasCaption("story"));
+
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        Settings.REEL_POST_DATE_AFTER_CAPTION.save(true);
+        for (TreeJNI story : new TreeJNI[]{bare, blank}) {
+            assertTrue("the date under the author went with no caption to go after", ReelDeclutter.showsPostDate(true, story));
+            assertTrue("and where the server left it out", ReelDeclutter.showsPostDate(false, story));
+            assertEquals("3 weeks ago" + ReelDeclutter.DOT + song, ReelDeclutter.audioLineText(song, story));
+            assertFalse("the dated song still scrolled", ReelDeclutter.audioLineScrolls(1));
+            ReelDeclutter.footerStory(story);
+            assertFalse("the reason took the date's line", ReelDeclutter.reasonAlone(true));
+            assertEquals("New for you went ahead of the date", "[date, song, nfy]", slotted(0));
+            Settings.HIDE_REEL_AUDIO_LINE.save(true);
+            assertFalse("the hidden line took the date with it", ReelDeclutter.hideAudioLine(story));
+            assertEquals("3 weeks ago", ReelDeclutter.audioLineText(song, story));
+            Settings.HIDE_REEL_AUDIO_LINE.save(false);
+        }
+        assertTrue(line(ReelDeclutter.DATE_ROUTE), line(ReelDeclutter.DATE_ROUTE).contains(ReelDeclutter.DATE_NO_CAPTION));
+
+        assertFalse("the next reel's caption lost its date", ReelDeclutter.showsPostDate(true, captioned));
+        assertSame(song, ReelDeclutter.audioLineText(song, captioned));
+        assertTrue("the last reel's still song held this one", ReelDeclutter.audioLineScrolls(1));
+        ReelDeclutter.footerStory(captioned);
+        assertTrue(ReelDeclutter.reasonAlone(true));
+        assertEquals("[nfy, date, song]", slotted(0));
+        Settings.HIDE_REEL_AUDIO_LINE.save(true);
+        assertTrue(ReelDeclutter.hideAudioLine(captioned));
+        Settings.HIDE_REEL_AUDIO_LINE.save(false);
+
+        TreeJNI released = new TreeJNI().with("creation_time", posted).releasedTree();
+        assertFalse("a released story", ReelDeclutter.showsPostDate(true, released));
+        assertFalse("a story that isn't a tree", ReelDeclutter.showsPostDate(true, "story"));
+        assertFalse("no story", ReelDeclutter.showsPostDate(true, null));
+        ReelDeclutter.footerStory(null);
+        assertTrue("no footer story", ReelDeclutter.reasonAlone(true));
+
+        Settings.REEL_POST_DATE_AFTER_CAPTION.save(false);
+        assertTrue(ReelDeclutter.showsPostDate(false, captioned));
+        assertEquals("3 weeks ago" + ReelDeclutter.DOT + song, ReelDeclutter.audioLineText(song, captioned));
+        assertFalse(ReelDeclutter.audioLineScrolls(1));
+        Settings.SHOW_REEL_POST_DATE.save(false);
+        assertFalse(ReelDeclutter.showsPostDate(false, bare));
+        assertSame(song, ReelDeclutter.audioLineText(song, bare));
+        assertTrue(ReelDeclutter.audioLineScrolls(1));
     }
 
     /**
@@ -591,6 +837,63 @@ public class ReelDeclutterTest {
         }
         Settings.SHOW_REEL_POST_DATE.save(false);
         assertTrue("turning the switch off didn't give the reason its line back", ReelDeclutter.reasonAlone(true));
+    }
+
+    /**
+     * "New for you", the reason Facebook picked a reel, went in at the top of the line under the
+     * author, so it showed first and the date only once the line turned over (#520). With Hide New
+     * for you on reels it's left out, with the date on and the hide off it goes last, and otherwise,
+     * paused, before the settings are ready or with a switch that can't be read it goes where
+     * Facebook put it.
+     */
+    @Test
+    public void newForYouGoesWhereTheSwitchesSay() {
+        assertFalse(Settings.HIDE_REEL_NEW_FOR_YOU.defaultValue);
+        assertFalse("asked as each reel's footer is built, so no restart", Settings.HIDE_REEL_NEW_FOR_YOU.rebootApp);
+        assertEquals("[nfy, date, song]", slotted(0));
+        assertEquals("[date, nfy, song]", slotted(1));
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        assertEquals("the date still came after New for you", "[date, song, nfy]", slotted(0));
+        assertEquals("[date, song, nfy]", slotted(2));
+        Settings.HIDE_REEL_NEW_FOR_YOU.save(true);
+        assertEquals("New for you stayed on the line", "[date, song]", slotted(0));
+        Settings.SHOW_REEL_POST_DATE.save(false);
+        assertEquals("[date, song]", slotted(1));
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertEquals("New for you went missing while paused", "[nfy, date, song]", slotted(0));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() ->
+                assertEquals("New for you went missing before the settings were ready", "[nfy, date, song]", slotted(0)));
+        SettingReadsForTests.breakReads(Settings.HIDE_REEL_NEW_FOR_YOU);
+        try {
+            assertEquals("a switch that can't be read hid New for you", "[nfy, date, song]", slotted(0));
+        } finally {
+            SettingReadsForTests.mend(Settings.HIDE_REEL_NEW_FOR_YOU);
+        }
+        Settings.HIDE_REEL_NEW_FOR_YOU.save(false);
+        assertEquals("turning the switch off didn't bring New for you back", "[nfy, date, song]", slotted(0));
+    }
+
+    /**
+     * With New for you hidden, Facebook's flag that leaves the reason alone on the line reads no, or
+     * the line would lose the date and every other label for a reason that isn't drawn (#520).
+     */
+    @Test
+    public void aHiddenNewForYouNeverTakesTheLineAlone() {
+        Settings.HIDE_REEL_NEW_FOR_YOU.save(true);
+        assertFalse("the hidden reason still took the line", ReelDeclutter.reasonAlone(true));
+        assertFalse(ReelDeclutter.reasonAlone(false));
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertTrue("the reason lost its line while paused", ReelDeclutter.reasonAlone(true));
+        PauseForTests.resume();
+        Settings.HIDE_REEL_NEW_FOR_YOU.save(false);
+        assertTrue(ReelDeclutter.reasonAlone(true));
+    }
+
+    private static String slotted(int at) {
+        List<Object> line = new ArrayList<>(Arrays.asList("date", "song"));
+        ReelDeclutter.slotNewForYou(line, at, "nfy");
+        return line.toString();
     }
 
     private static final long NOW = 1793620800_000L; // 2026-11-02 12:00 UTC
@@ -700,6 +1003,185 @@ public class ReelDeclutterTest {
         PauseForTests.resume();
         SettingsContextRule.withoutContext(() ->
                 assertSame("dated before the settings were ready", song, ReelDeclutter.audioLineText(song, story)));
+    }
+
+    /**
+     * The Reels tab's audio line is where the post date goes (#357), so hiding the line took the date
+     * with it: a reel with "Original audio" showed its name and caption and no date (#496, S22 588,
+     * 2026-11-24). While the date's switch is on the line stays with the date alone on it, the song
+     * still left off. Date off, paused or unready settings: the line goes or stays the way it did.
+     */
+    @Test
+    public void aHiddenAudioLineKeepsThePostDateAlone() {
+        String song = "JulesScenery" + ReelDeclutter.DOT + "Original audio";
+        long threeWeeks = NOW / 1000 - 21L * 24 * 60 * 60;
+        assertEquals("3 weeks ago", ReelDeclutter.dateAlone(threeWeeks, NOW, ReelDateStyle.AGO, Locale.US, UTC));
+        assertEquals("Oct 12", ReelDeclutter.dateAlone(1791817200L, NOW, ReelDateStyle.DATE, Locale.US, UTC));
+        for (ReelDateStyle style : ReelDateStyle.values()) {
+            assertEquals("no time, no song either", "", ReelDeclutter.dateAlone(0, NOW, style, Locale.US, UTC));
+            assertEquals("a time to come", "", ReelDeclutter.dateAlone(NOW / 1000 + 3600, NOW, style, Locale.US, UTC));
+        }
+
+        long posted = System.currentTimeMillis() / 1000 - 21L * 24 * 60 * 60;
+        TreeJNI story = new TreeJNI().with("creation_time", posted);
+        Settings.HIDE_REEL_AUDIO_LINE.save(true);
+        assertTrue("the date off, the line goes as before", ReelDeclutter.hideAudioLine(null));
+        assertSame(song, ReelDeclutter.audioLineText(song, story));
+
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        assertFalse("the line went and took the date with it", ReelDeclutter.hideAudioLine(null));
+        assertEquals("the song stayed on the line", "3 weeks ago", ReelDeclutter.audioLineText(song, story));
+        assertEquals("a story with no time showed the song", "", ReelDeclutter.audioLineText(song, new TreeJNI()));
+        assertTrue(line(ReelDeclutter.AUDIO_ROUTE),
+                line(ReelDeclutter.AUDIO_ROUTE).contains(ReelDeclutter.AUDIO_LINE_DATE_ONLY + " 2"));
+
+        Settings.HIDE_REEL_AUDIO_LINE.save(false);
+        assertEquals("the line shown, the date goes in front of the song", "3 weeks ago" + ReelDeclutter.DOT + song,
+                ReelDeclutter.audioLineText(song, story));
+        Settings.HIDE_REEL_AUDIO_LINE.save(true);
+
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertFalse("the line went while paused", ReelDeclutter.hideAudioLine(null));
+        assertSame("the song left off while paused", song, ReelDeclutter.audioLineText(song, story));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() -> {
+            assertFalse("the line went before the settings were ready", ReelDeclutter.hideAudioLine(null));
+            assertSame("the song left off before the settings were ready", song, ReelDeclutter.audioLineText(song, story));
+        });
+    }
+
+    /**
+     * The song chip scrolls its line sideways, which carried the date in front of the song out of
+     * sight (#503). While the date's switch is on the chip holds still; off, paused or before the
+     * settings are ready it scrolls the way Facebook asked, and a chip that wasn't going to scroll
+     * never starts.
+     */
+    @Test
+    public void aDatedSongLineHoldsStill() {
+        assertTrue("off by default, the line scrolls", ReelDeclutter.audioLineScrolls(1));
+        assertFalse(ReelDeclutter.audioLineScrolls(0));
+        assertNull(line(ReelDeclutter.DATE_ROUTE));
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        assertFalse("the date shows, the line holds still", ReelDeclutter.audioLineScrolls(1));
+        assertTrue(line(ReelDeclutter.DATE_ROUTE), line(ReelDeclutter.DATE_ROUTE).contains(ReelDeclutter.DATE_SONG_STILL));
+        assertFalse("any non-zero flag is yes", ReelDeclutter.audioLineScrolls(-1));
+        assertFalse("a still chip stays still", ReelDeclutter.audioLineScrolls(0));
+
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertTrue("held still while paused", ReelDeclutter.audioLineScrolls(1));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() ->
+                assertTrue("held still before the settings were ready", ReelDeclutter.audioLineScrolls(1)));
+    }
+
+    /**
+     * The line under a reel's author flips between its rows, the date first, so the date gave way to
+     * a location or "New for you" after a few seconds (#503). While the date's switch is on and the
+     * date row the helper answered is among the rows, the line gets that row alone. Rows that are only
+     * equal to it, a single row, a footer with no date row kept, the switch off, a pause and unready
+     * settings keep the rows, and the kept row is used up once the rows come by.
+     */
+    @Test
+    public void theLineUnderTheAuthorHoldsOnTheDate() {
+        Object date = new SameAsEveryRow();
+        Object location = new Object();
+        Object newForYou = new Object();
+        List<Object> rows = new ArrayList<>(Arrays.asList(date, location, newForYou));
+
+        ReelDeclutter.footerDateRow(date);
+        assertSame("off by default, the rows stay", rows, ReelDeclutter.footerRows(rows));
+        assertNull(line(ReelDeclutter.DATE_ROUTE));
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        assertSame("no date row kept", rows, ReelDeclutter.footerRows(rows));
+        ReelDeclutter.footerDateRow(date);
+        List<Object> held = ReelDeclutter.footerRows(rows);
+        assertEquals("the date row alone", Collections.singletonList(date), held);
+        assertSame(date, held.get(0));
+        assertEquals("Facebook's rows aren't touched", 3, rows.size());
+        assertTrue(line(ReelDeclutter.DATE_ROUTE), line(ReelDeclutter.DATE_ROUTE).contains(ReelDeclutter.DATE_HELD));
+        assertSame("the kept row is used up", rows, ReelDeclutter.footerRows(rows));
+
+        ReelDeclutter.footerDateRow(date);
+        List<Object> later = new ArrayList<>(Arrays.asList(location, date));
+        assertSame("found wherever it sits", date, ReelDeclutter.footerRows(later).get(0));
+
+        ReelDeclutter.footerDateRow(new SameAsEveryRow());
+        assertSame("a row only equal to the date's", rows, ReelDeclutter.footerRows(rows));
+        ReelDeclutter.footerDateRow(null);
+        assertSame("a helper that drew no date", rows, ReelDeclutter.footerRows(rows));
+        ReelDeclutter.footerDateRow(date);
+        List<Object> one = new ArrayList<>(Collections.singletonList(date));
+        assertSame("a single row already holds", one, ReelDeclutter.footerRows(one));
+        ReelDeclutter.footerDateRow(date);
+        assertNull("no rows stay no rows", ReelDeclutter.footerRows(null));
+
+        ReelDeclutter.footerDateRow(date);
+        for (int i = 0; i < ReelDeclutter.FOOTER_DATES_KEPT * 3; i++) ReelDeclutter.footerDateRow(new Object());
+        assertSame("only the newest few rows are kept", rows, ReelDeclutter.footerRows(rows));
+        ReelDeclutter.footerDateRow(date);
+        for (int i = 0; i < ReelDeclutter.FOOTER_DATES_KEPT - 1; i++) ReelDeclutter.footerDateRow(new Object());
+        assertSame("and those are", date, ReelDeclutter.footerRows(rows).get(0));
+
+        ReelDeclutter.footerDateRow(date);
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertSame("held while paused", rows, ReelDeclutter.footerRows(rows));
+        PauseForTests.resume();
+        ReelDeclutter.footerDateRow(date);
+        SettingsContextRule.withoutContext(() ->
+                assertSame("held before the settings were ready", rows, ReelDeclutter.footerRows(rows)));
+    }
+
+    /** A row equal to every other, so only the date row itself can be the one held. */
+    private static final class SameAsEveryRow {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof SameAsEveryRow;
+        }
+
+        @Override
+        public int hashCode() {
+            return 1;
+        }
+    }
+
+    /**
+     * A group's video in the full-screen viewer shows the group's name over the poster's and no date
+     * line (#520), so the date goes after the poster's name, worded the same way. A blank name, a time
+     * that can't be a post's, a story that holds none, the switch off, a pause and unready settings
+     * all keep the name.
+     */
+    @Test
+    public void theDateGoesAfterAGroupVideosPoster() {
+        String poster = "Ana Lima";
+        long threeWeeks = NOW / 1000 - 21L * 24 * 60 * 60;
+        assertEquals(poster + ReelDeclutter.DOT + "3 weeks ago",
+                ReelDeclutter.groupPoster(poster, threeWeeks, NOW, ReelDateStyle.AGO, Locale.US, UTC));
+        assertEquals(poster + ReelDeclutter.DOT + "Oct 12",
+                ReelDeclutter.groupPoster(poster, 1791817200L, NOW, ReelDateStyle.DATE, Locale.US, UTC));
+        assertSame("a blank name", "", ReelDeclutter.groupPoster("", threeWeeks, NOW, ReelDateStyle.AGO, Locale.US, UTC));
+        for (ReelDateStyle style : ReelDateStyle.values()) {
+            assertSame(poster, ReelDeclutter.groupPoster(poster, 0, NOW, style, Locale.US, UTC));
+            assertSame(poster, ReelDeclutter.groupPoster(poster, NOW / 1000 + 3600, NOW, style, Locale.US, UTC));
+        }
+
+        long posted = System.currentTimeMillis() / 1000 - 21L * 24 * 60 * 60;
+        TreeJNI story = new TreeJNI().with("creation_time", posted);
+        assertSame("off by default, the name stays", poster, ReelDeclutter.groupPosterText(poster, story));
+        assertNull(line(ReelDeclutter.DATE_ROUTE));
+        Settings.SHOW_REEL_POST_DATE.save(true);
+        assertEquals(poster + ReelDeclutter.DOT + "3 weeks ago", ReelDeclutter.groupPosterText(poster, story));
+        assertTrue(line(ReelDeclutter.DATE_ROUTE), line(ReelDeclutter.DATE_ROUTE).contains(ReelDeclutter.DATE_BESIDE_POSTER));
+        assertSame("a story with no time", poster, ReelDeclutter.groupPosterText(poster, new TreeJNI()));
+        assertSame("a story that isn't a tree", poster, ReelDeclutter.groupPosterText(poster, "story"));
+        assertSame("no story", poster, ReelDeclutter.groupPosterText(poster, null));
+        assertNull("no name stays no name", ReelDeclutter.groupPosterText(null, story));
+        assertSame("a blank name stays blank", "", ReelDeclutter.groupPosterText("", story));
+
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertSame("dated while paused", poster, ReelDeclutter.groupPosterText(poster, story));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() ->
+                assertSame("dated before the settings were ready", poster, ReelDeclutter.groupPosterText(poster, story)));
     }
 
     /**

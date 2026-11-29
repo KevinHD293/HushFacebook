@@ -7,7 +7,7 @@ package app.morphe.patches.facebook.feed.posttext
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patches.facebook.feed.aidetected.EXTENSION_CLASSES
 import app.morphe.patches.facebook.feed.isStringTable
@@ -17,10 +17,13 @@ import app.morphe.patches.facebook.feed.tableStringAt
 import app.morphe.patches.facebook.misc.extension.enableStatus
 import app.morphe.patches.facebook.misc.extension.patchLog
 import app.morphe.patches.facebook.misc.settings.settingsPatch
+import app.morphe.patches.facebook.reels.arguments
+import app.morphe.patches.facebook.reels.resolveCalled
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.addInstructionsAtControlFlowLabel
 import app.morphe.util.classDefForEachReferencing
 import app.morphe.util.containsLiteralInstruction
+import app.morphe.util.executeBytecode
 import app.morphe.util.findMutableMethodOf
 import app.morphe.util.returnEarly
 import app.morphe.util.writersReaching
@@ -103,26 +106,28 @@ private val SWITCHES = setOf(Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH)
  * An open reel caption can also sit on a dark box (#419): right before the caption's text is built,
  * [CAPTION_BACKDROP] gets the builder's line limit and hands back a background for the one built with
  * no limit. See [findCaptionBackdrop]. The names in the stories row, on an open story and on a reel can
- * get the same box (#490): see [findTrayNames], [findOpenStoryNames] and [findReelNames].
+ * get the same box (#490): see [findTrayNames], [findOpenStoryNames] and [findReelNames]. Where a header
+ * puts its name and the line under it into one column, the box goes on the column ([findNameBlocks]).
  */
 @Suppress("unused")
-val showFullPostTextPatch = bytecodePatch(
+val showFullPostTextPatch = patch(
     // The README table check reads this literal; PATCH carries the same text for the messages.
     name = "Show full post text",
     description = "Shows all of a post's text in the feed, and a reel's caption, so you don't have to tap See more. " +
         "A tap on the text folds it back. Starts off. Turn posts on in Hushfacebook settings > News feed, " +
         "and reel captions under Reels and Watch, where an open or folded caption can also sit on a dark box like subtitles. " +
-        "The names on reels and stories can get the same box.",
+        "The names on reels and stories can get the same box, and so can a name drawn over a video in the feed. " +
+        "A long name at the top of a post can wrap onto a second line instead of getting cut off.",
 ) {
     category("Feed")
     dependsOn(settingsPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         val builder = findPostTextBuilder(PATCH)
         val method = mutableClassDefBy(builder.definingClass).findMutableMethodOf(builder)
         // Translate posts adds to this method too, and may have run first, so the place is read from it as it is now.
-        val cut = textCut(method)
+        val cut = textCut(method, wrappedCutOf(builder))
         val fold = findFold(cut.storyField)
         // At the null check's label: 587's second cut reaches it by a goto.
         method.addInstructionsAtControlFlowLabel(
@@ -156,10 +161,11 @@ val showFullPostTextPatch = bytecodePatch(
             """,
         )
         // The dark box is its own switch's; a build missing one of its anchors keeps the rest.
-        try {
-            addCaptionBackdrop(findCaptionBackdrop())
+        val captionBuilder = try {
+            findCaptionBackdrop().also { addCaptionBackdrop(it) }.builder
         } catch (missing: PatchException) {
             patchLog.warning("${missing.message}, so the dark box behind open reel captions isn't in this build")
+            null
         }
         // The name boxes are their own switches' too (#490): each place found before any is changed.
         try {
@@ -176,16 +182,95 @@ val showFullPostTextPatch = bytecodePatch(
                 patchLog.warning("${missing.message}, so the dark box behind reel names isn't in this build")
                 null
             }
+            // The date under a full-screen video's caption gets the caption's box, laid out the way an open
+            // story's title is (#490), found before the story names change.
+            val viewerDates = if (captionBuilder == null || openStory.isEmpty()) null else try {
+                val style = findBoxStyle(tray.text.definingClass)
+                val wrap = findStyleWrap(openStory, style.background.substringAfterLast(')'))
+                Triple(findViewerDates(captionBuilder, wrap), wrap, style)
+            } catch (missing: PatchException) {
+                patchLog.warning("${missing.message}, so the date under a full-screen video's caption keeps Facebook's look")
+                null
+            }
             try {
                 addStoryNameBoxes(tray.text, tray.places, openStory)
             } catch (missing: PatchException) {
                 patchLog.warning("${missing.message}, so the dark box behind story names isn't in this build")
             }
-            if (reel != null) {
+            viewerDates?.let { (dates, wrap, style) ->
                 try {
-                    addReelNameBoxes(tray.text, reel)
+                    addViewerDateBoxes(dates, wrap, style)
+                } catch (missing: PatchException) {
+                    patchLog.warning("${missing.message}, so the date under a full-screen video's caption keeps Facebook's look")
+                }
+            }
+            if (reel != null) {
+                // A long post name and a feed video's name ride on the reel name's hooks (#533).
+                val lines = try {
+                    findNameLines(reel)
+                } catch (missing: PatchException) {
+                    patchLog.warning("${missing.message}, so a post's name keeps Facebook's line limit")
+                    emptyList()
+                }
+                val look = try {
+                    findHeaderLook(reel)
+                } catch (missing: PatchException) {
+                    patchLog.warning("${missing.message}, so the dark box behind feed video names isn't in this build")
+                    null
+                }
+                // Feed posts draw their names through a header of their own, built from the same props.
+                val feed = try {
+                    findFeedNames(tray.text, reel)
+                } catch (missing: PatchException) {
+                    patchLog.warning("${missing.message}, so a feed post's name keeps Facebook's look and line limit")
+                    null
+                }
+                // A name and the line under it (the date, a song) share one box where Facebook puts them in a column (#490).
+                val blocks = if (feed == null) emptyList() else try {
+                    findNameBlocks(reel, feed, findBoxStyle(tray.text.definingClass).background.substringAfterLast(')'))
+                } catch (missing: PatchException) {
+                    patchLog.warning("${missing.message}, so a boxed name's date line keeps Facebook's look")
+                    emptyList()
+                }
+                // A group reel's name and the line under it sit in a column of a component of their own (#490).
+                val group = blocks.firstOrNull()?.let { block ->
+                    try {
+                        findGroupNameBlock(block.columnType, findBoxStyle(tray.text.definingClass).background.substringAfterLast(')'))
+                    } catch (missing: PatchException) {
+                        patchLog.warning("${missing.message}, so a group reel's name keeps Facebook's look")
+                        null
+                    }
+                }
+                // Each header's column is boxed only where its name hooks went in: they say whose name it is.
+                val named = mutableSetOf<String>()
+                try {
+                    addReelNameBoxes(tray.text, reel, lines, look)
+                    named += reel.names.map { it.method.definingClass }
+                    if (group != null) {
+                        try {
+                            addGroupNameBox(tray.text, group)
+                        } catch (missing: PatchException) {
+                            patchLog.warning("${missing.message}, so a group reel's name keeps Facebook's look")
+                        }
+                    }
                 } catch (missing: PatchException) {
                     patchLog.warning("${missing.message}, so the dark box behind reel names isn't in this build")
+                }
+                if (feed != null) {
+                    try {
+                        addFeedNameBoxes(tray.text, feed)
+                        named += feed.build.definingClass
+                    } catch (missing: PatchException) {
+                        patchLog.warning("${missing.message}, so a feed post's name keeps Facebook's look and line limit")
+                    }
+                }
+                val hooked = blocks.filter { it.column.method.definingClass in named }
+                if (hooked.isNotEmpty()) {
+                    try {
+                        addNameBlockBoxes(tray.text, hooked)
+                    } catch (missing: PatchException) {
+                        patchLog.warning("${missing.message}, so a boxed name's date line keeps Facebook's look")
+                    }
                 }
             }
         } catch (missing: PatchException) {
@@ -207,10 +292,38 @@ private fun cutsText(reference: MethodReference) =
     reference.returnType == SPANNABLE_STRING && reference.parameterTypes.firstOrNull()?.toString() == CHARACTER_STYLE
 
 /** A method shaped like the cut's caller: Spannable back, the text and the See more style in. */
-internal fun cutShaped(method: Method) =
+internal fun cutShaped(method: Method) = callerShaped(method) && method.containsLiteralInstruction(LINE_LIMIT_KEY)
+
+/** [cutShaped] but for the line limit: whether [method] has the shape of the cut's caller. */
+internal fun callerShaped(method: Method) =
     method.returnType == SPANNABLE && method.parameterTypes.size >= 2 &&
         method.parameterTypes[0].toString() == SPANNABLE && method.parameterTypes[1].toString() == CHARACTER_STYLE &&
-        method.implementation != null && method.containsLiteralInstruction(LINE_LIMIT_KEY)
+        method.implementation != null
+
+private val WRAPPER_CALLS = setOf(Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
+
+/**
+ * The call [method] hands its text to the cut through, when it's shaped like the cut's caller but
+ * reads no line limit itself: 588's Android 9 build moves the cut out of the builder
+ * (`LX/0474;->A07`) into a virtual method of another class (`LX/047J;->A06`), which reads the line
+ * limit, makes the config and cuts once, and the builder keeps that one call. The call has to be
+ * the method's only virtual call cutting text, to a method [resolve] finds, not static, that reads
+ * [LINE_LIMIT_KEY]. Null for any other method.
+ */
+internal fun wrappedCut(method: Method, resolve: (MethodReference) -> Method?): MethodReference? {
+    if (!callerShaped(method) || method.containsLiteralInstruction(LINE_LIMIT_KEY)) return null
+    val calls = method.implementation!!.instructions.filter { it.opcode in WRAPPER_CALLS }
+        .mapNotNull { (it as ReferenceInstruction).reference as? MethodReference }
+        .filter(::cutsText).distinctBy { it.toString() }
+    val call = calls.singleOrNull() ?: return null
+    val cutter = resolve(call) ?: return null
+    if (AccessFlags.STATIC.isSet(cutter.accessFlags) || cutter.implementation == null) return null
+    return call.takeIf { cutter.containsLiteralInstruction(LINE_LIMIT_KEY) }
+}
+
+/** [wrappedCut] in this build: the virtual call [builder] cuts its text through, or null where it cuts it itself. */
+internal fun BytecodePatchContext.wrappedCutOf(builder: Method): MethodReference? =
+    wrappedCut(builder) { call -> classDefByOrNull(call.definingClass)?.let { resolveCalled(it, call) } }
 
 /** Whether [instruction] writes [register]. */
 internal fun writes(instruction: Instruction, register: Int): Boolean {
@@ -318,14 +431,17 @@ private fun requireDeadAfter(code: List<Instruction>, index: Int, register: Int,
  * The story is the one register cast to [GRAPHQL_STORY] right after it's read from the post's props,
  * and every way to the cut gets its value from that cast, so it still holds the story there (586's
  * Android 9 build reuses the register after the cut, `LX/042d;->A06` v0).
+ * With [wrapper] ([wrappedCut], 588's Android 9 build), the calls of it count as the cut too.
  */
-internal fun textCut(method: Method): TextCut {
+internal fun textCut(method: Method, wrapper: MethodReference? = null): TextCut {
     val code = method.implementation!!.instructions.toList()
     val where = "${method.definingClass}->${method.name}"
     val calls = code.indices.filter { index ->
         val instruction = code[index]
-        (instruction.opcode == Opcode.INVOKE_STATIC || instruction.opcode == Opcode.INVOKE_STATIC_RANGE) &&
-            ((instruction as ReferenceInstruction).reference as? MethodReference)?.let(::cutsText) == true
+        val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+        ((instruction.opcode == Opcode.INVOKE_STATIC || instruction.opcode == Opcode.INVOKE_STATIC_RANGE) &&
+            reference?.let(::cutsText) == true) ||
+            (wrapper != null && instruction.opcode in WRAPPER_CALLS && reference?.toString() == wrapper.toString())
     }
     if (calls.isEmpty()) refuse("expected a call cutting the text in $where, found 0")
     val flow = Flow(code, where)
@@ -365,15 +481,28 @@ internal fun textCut(method: Method): TextCut {
     return TextCut(method, branch, register, story, storyField)
 }
 
-/** The one method shaped like the cut's caller that reads the line limit: Facebook's builder of a post's text. */
+/**
+ * The one method shaped like the cut's caller that reads the line limit: Facebook's builder of a post's text.
+ * Where none reads it, the one that cuts through a method reading it ([wrappedCut], 588's Android 9 build).
+ */
 internal fun BytecodePatchContext.findPostTextBuilder(patch: String): Method {
     val methods = mutableListOf<Method>()
+    val callers = mutableListOf<Method>()
     classDefForEachReferencing(types = listOf(CHARACTER_STYLE)) { classDef ->
         if (classDef.type.startsWith(EXTENSION_CLASSES)) return@classDefForEachReferencing
         classDef.methods.filterTo(methods, ::cutShaped)
+        classDef.methods.filterTo(callers, ::callerShaped)
     }
+    if (methods.isEmpty()) methods += callers.filter { wrappedCutOf(it) != null }
     return methods.singleOrNull()
         ?: throw PatchException("$patch: expected one method building a post's text to its line limit, found ${methods.size}")
+}
+
+/** The method that cuts [builder]'s text: the builder itself, or the method it hands the text to ([wrappedCut]). */
+internal fun BytecodePatchContext.postTextCutter(builder: Method, patch: String): Method {
+    val call = wrappedCutOf(builder) ?: return builder
+    return classDefByOrNull(call.definingClass)?.let { resolveCalled(it, call) }
+        ?: throw PatchException("$patch: ${call.definingClass} isn't in this build")
 }
 
 /**
@@ -526,12 +655,33 @@ internal fun firstArgument(instruction: Instruction): Int? = when (instruction) 
     else -> null
 }
 
-/** Whether [method] reads [field] as a boolean, stores it, and flips a value with `xor 1`: a state update toggling it. */
+/**
+ * Whether [register] holds the boolean [field] right before instruction [at]: read straight into it,
+ * or passed through the `Boolean` it was boxed in.
+ */
+private fun holdsField(code: List<Instruction>, at: Int, register: Int, field: String): Boolean {
+    val write = (at - 1 downTo 0).firstOrNull { writes(code[it], register) } ?: return false
+    val source = code[write]
+    if (source.opcode == Opcode.IGET_BOOLEAN) return (source as ReferenceInstruction).reference.toString() == field
+    if ((source.opcode != Opcode.MOVE_RESULT && source.opcode != Opcode.MOVE_RESULT_OBJECT) || write == 0) return false
+    val call = code[write - 1]
+    if (!calls(call, BOOLEAN_VALUE) && !calls(call, BOOLEAN_OF)) return false
+    return holdsField(code, write - 1, firstArgument(call) ?: return false, field)
+}
+
+/**
+ * Whether [method] is a state update toggling [field]: it stores the field and flips the field's own
+ * value with `xor 1`. 588's state class runs all its updates in one method (`LX/09Os;->A01`), which
+ * reads and stores its other booleans too, so the `xor` has to start from this one.
+ */
 private fun toggles(method: Method, field: String): Boolean {
     val code = method.implementation?.instructions?.toList() ?: return false
-    fun touches(opcode: Opcode) = code.any { it.opcode == opcode && (it as ReferenceInstruction).reference.toString() == field }
-    return touches(Opcode.IGET_BOOLEAN) && touches(Opcode.IPUT_BOOLEAN) &&
-        code.any { it.opcode == Opcode.XOR_INT_LIT8 && (it as NarrowLiteralInstruction).narrowLiteral == 1 }
+    if (code.none { it.opcode == Opcode.IPUT_BOOLEAN && (it as ReferenceInstruction).reference.toString() == field }) return false
+    return code.indices.any { at ->
+        val flip = code[at]
+        flip.opcode == Opcode.XOR_INT_LIT8 && (flip as NarrowLiteralInstruction).narrowLiteral == 1 &&
+            holdsField(code, at, (flip as TwoRegisterInstruction).registerB, field)
+    }
 }
 
 /**
@@ -539,20 +689,29 @@ private fun toggles(method: Method, field: String): Boolean {
  * [CAPTION_TOGGLE] wherever it's sent, and one of its methods sets its state's first values. The
  * caption's "expanded" is the one boolean stored there straight from a Boolean's `booleanValue()`,
  * into a field a method of the state's class reads, flips (`xor 1`) and stores. That Boolean is the
- * one `Boolean.valueOf` boxed last before it, and what it boxes starts as the component's one boolean
- * prop the method reads, right there or through the move after it. The hook goes right after that
- * read, so Facebook's own memory of a caption tapped before, which may replace it, still wins.
+ * one `Boolean.valueOf` boxed last before it, and what it boxes starts as the one boolean prop of the
+ * component read into it, right there or through the move after it (588 reads four of them here). The
+ * hook goes right after that read, so Facebook's own memory of a caption tapped before, which may
+ * replace it, still wins.
+ *
+ * 588's Android 9 build outlines both halves. The component unboxes through a static `(holder)Z`
+ * (`LX/07hp;->A1T`) that reads the holder's one object, and the boxing happens in the spec method
+ * the component hands its holders and props to (`LX/09TV;->A03`), which stores
+ * `Boolean.valueOf` of one boolean parameter into that holder. The prop is the component field the
+ * component reads into the argument it hands there, through the moves in between.
  */
 internal fun BytecodePatchContext.findCaptionStart(): CaptionStart {
     val components = sendersOf(CAPTION_TOGGLE).flatMap { toggled(it, CAPTION_TOGGLE) }.toSet()
     val component = components.singleOrNull()
         ?: refuse("expected one component named after \"$CAPTION_TOGGLE\", found ${components.size}")
     val owner = classDefByOrNull(component) ?: refuse("$component isn't in this build")
+    val unboxings = mutableMapOf<String, FieldReference?>()
     val unboxed = owner.methods.flatMap { method ->
         val code = method.implementation?.instructions?.toList() ?: return@flatMap emptyList()
         code.indices.filter { index ->
             booleanSet(code[index])?.takeIf { it.definingClass != component } != null &&
-                index >= 2 && calls(code[index - 2], BOOLEAN_VALUE) && code[index - 1].opcode == Opcode.MOVE_RESULT &&
+                index >= 2 && (calls(code[index - 2], BOOLEAN_VALUE) || outlinedUnboxing(code[index - 2], unboxings) != null) &&
+                code[index - 1].opcode == Opcode.MOVE_RESULT &&
                 (code[index - 1] as OneRegisterInstruction).registerA == (code[index] as TwoRegisterInstruction).registerA
         }.map { method to it }
     }
@@ -569,26 +728,142 @@ internal fun BytecodePatchContext.findCaptionStart(): CaptionStart {
     val code = method.implementation!!.instructions.toList()
     val where = "${method.definingClass}->${method.name}"
     val boxed = firstArgument(code[store - 2]) ?: refuse("$where unboxes no register before its caption state")
+    val holderField = outlinedUnboxing(code[store - 2], unboxings)
+    if (holderField != null) {
+        val read = outlinedCaptionProp(method, code, store - 2, boxed, holderField, component, where)
+        if (read + 1 in Flow(code, where).targets) refuse("$where jumps straight past where it reads its caption prop")
+        return CaptionStart(method, read, (code[read] as TwoRegisterInstruction).registerA)
+    }
     val boxing = (store - 3 downTo 1).firstOrNull { writes(code[it], boxed) }
     if (boxing == null || code[boxing].opcode != Opcode.MOVE_RESULT_OBJECT || !calls(code[boxing - 1], BOOLEAN_OF)) {
         refuse("$where doesn't box its caption state with Boolean.valueOf")
     }
     val value = firstArgument(code[boxing - 1])!!
     val props = code.indices.filter { index ->
-        code[index].opcode == Opcode.IGET_BOOLEAN &&
-            ((code[index] as ReferenceInstruction).reference as FieldReference).definingClass == component
+        val instruction = code[index]
+        if (instruction.opcode != Opcode.IGET_BOOLEAN ||
+            ((instruction as ReferenceInstruction).reference as FieldReference).definingClass != component
+        ) return@filter false
+        val register = (instruction as TwoRegisterInstruction).registerA
+        val next = code.getOrNull(index + 1)
+        register == value || (next != null && next.opcode in MOVES &&
+            (next as TwoRegisterInstruction).registerB == register && next.registerA == value)
     }
-    val read = props.singleOrNull() ?: refuse("expected $where to read one boolean prop of $component, found ${props.size}")
+    val read = props.singleOrNull()
+        ?: refuse("expected $where to read one boolean prop of $component into its first state's v$value, found ${props.size}")
     val register = (code[read] as TwoRegisterInstruction).registerA
-    val next = code.getOrNull(read + 1)
-    val carried = register == value || (next != null && next.opcode in MOVES &&
-        (next as TwoRegisterInstruction).registerB == register && next.registerA == value)
-    if (!carried) refuse("$where doesn't box its caption prop in v$register as its first state")
     if (read + 1 in Flow(code, where).targets) refuse("$where jumps straight past where it reads its caption prop")
     return CaptionStart(method, read, register)
 }
 
+/**
+ * The holder field [instruction] unboxes when it calls an outlined `booleanValue()` (588 Android 9's
+ * `LX/07hp;->A1T`): a static `(holder)Z` that reads the holder's one object, casts it to Boolean and
+ * answers its `booleanValue()`. Null for any other instruction. [seen] keeps each callee's answer.
+ */
+private fun BytecodePatchContext.outlinedUnboxing(instruction: Instruction, seen: MutableMap<String, FieldReference?>): FieldReference? {
+    if (instruction.opcode != Opcode.INVOKE_STATIC && instruction.opcode != Opcode.INVOKE_STATIC_RANGE) return null
+    val call = (instruction as ReferenceInstruction).reference as MethodReference
+    if (call.returnType != "Z" || call.parameterTypes.size != 1) return null
+    return seen.getOrPut(call.toString()) {
+        val helper = classDefByOrNull(call.definingClass)?.let { resolveStatic(it, call) } ?: return@getOrPut null
+        val code = helper.implementation?.instructions?.filter { it.opcode != Opcode.NOP } ?: return@getOrPut null
+        if (code.map { it.opcode } != listOf(Opcode.IGET_OBJECT, Opcode.CHECK_CAST, Opcode.INVOKE_VIRTUAL, Opcode.MOVE_RESULT, Opcode.RETURN)) {
+            return@getOrPut null
+        }
+        val read = code[0] as TwoRegisterInstruction
+        val holder = helper.implementation!!.registerCount - 1
+        if (read.registerB != holder || ((code[1] as ReferenceInstruction).reference as TypeReference).type != BOOLEAN ||
+            (code[1] as OneRegisterInstruction).registerA != read.registerA || !calls(code[2], BOOLEAN_VALUE) ||
+            firstArgument(code[2]) != read.registerA ||
+            (code[3] as OneRegisterInstruction).registerA != (code[4] as OneRegisterInstruction).registerA
+        ) return@getOrPut null
+        (read as ReferenceInstruction).reference as FieldReference
+    }
+}
+
+/**
+ * The index in the outlined component's [method] where it reads the caption's prop: [code] unboxes
+ * holder v[holder] at [unbox], an earlier call hands that holder to the spec method that stores
+ * `Boolean.valueOf` of one of its boolean parameters into [holderField], and the argument the
+ * component hands for that parameter comes, through moves only, from one boolean field of [component].
+ */
+private fun BytecodePatchContext.outlinedCaptionProp(
+    method: Method,
+    code: List<Instruction>,
+    unbox: Int,
+    holder: Int,
+    holderField: FieldReference,
+    component: String,
+    where: String,
+): Int {
+    val handed = (0 until unbox).mapNotNull { index ->
+        val call = code[index]
+        if (call.opcode !in INVOKES) return@mapNotNull null
+        val reference = (call as ReferenceInstruction).reference as MethodReference
+        if (reference.name == "<init>") return@mapNotNull null
+        val registers = arguments(call)
+        val position = registers.indexOf(holder).takeIf { it >= 0 } ?: return@mapNotNull null
+        val spec = classDefByOrNull(reference.definingClass)?.let { resolveCalled(it, reference) } ?: return@mapNotNull null
+        boxedParameter(spec, registers.size, position, holderField)?.let { index to registers[it] }
+    }
+    val (call, value) = handed.singleOrNull()
+        ?: refuse("expected $where to hand its caption holder v$holder to one method that boxes a parameter into it, found ${handed.size}")
+    var at = call
+    var register = value
+    repeat(8) {
+        val writer = method.writersReaching(at, register).singleOrNull()?.takeIf { it >= 0 }
+            ?: refuse("$where hands its caption prop in v$register from more than one place")
+        val instruction = code[writer]
+        when {
+            instruction.opcode == Opcode.IGET_BOOLEAN &&
+                ((instruction as ReferenceInstruction).reference as FieldReference).definingClass == component -> return writer
+            instruction.opcode in MOVES -> {
+                at = writer
+                register = (instruction as TwoRegisterInstruction).registerB
+            }
+            else -> refuse("$where hands its caption state a v$register that isn't a prop of $component")
+        }
+    }
+    refuse("$where moves its caption prop around more than eight times")
+}
+
+/**
+ * The argument position of the boolean parameter [spec] boxes into [holderField] of the holder it gets
+ * at argument [position], counting `this` and each register of a wide parameter, or null. The store
+ * has to be the one into that holder, its value a `Boolean.valueOf` and the boxed boolean the
+ * parameter's own value on at least one way in.
+ */
+private fun boxedParameter(spec: Method, count: Int, position: Int, holderField: FieldReference): Int? {
+    val code = spec.implementation?.instructions?.toList() ?: return null
+    val first = spec.implementation!!.registerCount - count
+    val holder = first + position
+    val stores = code.indices.filter { at ->
+        val store = code[at]
+        store.opcode == Opcode.IPUT_OBJECT && (store as ReferenceInstruction).reference.toString() == holderField.toString() &&
+            heldFrom(spec, code, at, (store as TwoRegisterInstruction).registerB, holder)
+    }
+    val store = stores.singleOrNull() ?: return null
+    val boxing = spec.writersReaching(store, (code[store] as TwoRegisterInstruction).registerA).singleOrNull()
+        ?.takeIf { it > 0 } ?: return null
+    if (code[boxing].opcode != Opcode.MOVE_RESULT_OBJECT || !calls(code[boxing - 1], BOOLEAN_OF)) return null
+    val boxed = firstArgument(code[boxing - 1]) ?: return null
+    if (boxed < first || -1 !in spec.writersReaching(boxing - 1, boxed)) return null
+    return (boxed - first).takeIf { it in 0 until count }
+}
+
+/** Whether [register] holds the parameter in [parameter] as [method] got it at [at], itself or through one move. */
+private fun heldFrom(method: Method, code: List<Instruction>, at: Int, register: Int, parameter: Int): Boolean {
+    if (register == parameter) return method.writersReaching(at, register) == listOf(-1)
+    val move = method.writersReaching(at, register).singleOrNull()?.takeIf { it >= 0 } ?: return false
+    val instruction = code[move]
+    return instruction.opcode in OBJECT_MOVES && (instruction as TwoRegisterInstruction).registerB == parameter &&
+        method.writersReaching(move, parameter) == listOf(-1)
+}
+
 private val MOVES = setOf(Opcode.MOVE, Opcode.MOVE_FROM16, Opcode.MOVE_16)
+
+private val OBJECT_MOVES = setOf(Opcode.MOVE_OBJECT, Opcode.MOVE_OBJECT_FROM16, Opcode.MOVE_OBJECT_16)
 
 internal const val CAPTION_BACKDROP = "Lapp/morphe/extension/facebook/feed/CaptionBackdrop;"
 
@@ -603,19 +878,22 @@ internal const val CAPTION_DESCRIPTION = "description"
 internal const val CALLER_CONTEXT = "Lcom/facebook/common/callercontext/CallerContext;"
 internal const val DRAWABLE = "Landroid/graphics/drawable/Drawable;"
 private const val RECT = "Landroid/graphics/Rect;"
-internal const val FOR_CAPTION = "$CAPTION_BACKDROP->forCaption(I)$DRAWABLE"
+private const val CHAR_SEQUENCE = "Ljava/lang/CharSequence;"
+internal const val FOR_CAPTION = "$CAPTION_BACKDROP->forCaption(I$CHAR_SEQUENCE)$DRAWABLE"
 
 /**
  * Where an open reel caption gets its dark box (#419). [builder] makes the caption's Litho text
- * builder (a [builderType]) in v[register], sets its line limit [maxLines], and builds it at
- * [buildIndex] by handing it a [CALLER_CONTEXT]. Litho takes a background as a style: [background]
- * makes one from a drawable on top of [emptyStyle], and [setter] hands a style to the builder.
+ * builder (a [builderType]) in v[register], puts the caption into its [text] field, sets its line limit
+ * [maxLines], and builds it at [buildIndex] by handing it a [CALLER_CONTEXT]. Litho takes a background
+ * as a style: [background] makes one from a drawable on top of [emptyStyle], and [setter] hands a style
+ * to the builder.
  */
 internal class Backdrop(
     val builder: Method,
     val buildIndex: Int,
     val register: Int,
     val builderType: String,
+    val text: String,
     val maxLines: String,
     val setter: String,
     val background: String,
@@ -639,13 +917,29 @@ private fun readsPadding(method: Method) = method.implementation?.instructions?.
 internal fun appClass(type: String) = type.startsWith("L") && !type.startsWith("Ljava/") && !type.startsWith("Landroid/")
 
 /**
- * Finds where an open reel caption gets its dark box. The caption's text is built in the one static
- * method loading [CAPTION_COMPONENT], [CAPTION_ROLE] and [CAPTION_DESCRIPTION] (585 `LX/09Uk;->A01`).
- * It sets one int field, the line limit, on a text builder it makes there and keeps in that register
- * up to the build, the one call handing that builder a [CALLER_CONTEXT] (585 `LX/0IoR;->A1y`). The
- * box goes on through the builder's background style ([findBoxStyle]).
+ * Where a reel caption's text is built: [builder] makes a [builderType] text builder in v[register]
+ * and keeps it there up to the build at [buildIndex], puts the caption into its [text] field at
+ * [textIndex], and sets its line limit [maxLines]. The dark box (#419) and the hashtags (#594) both
+ * start from it.
  */
-internal fun BytecodePatchContext.findCaptionBackdrop(): Backdrop {
+internal class CaptionBuild(
+    val builder: Method,
+    val buildIndex: Int,
+    val register: Int,
+    val builderType: String,
+    val textIndex: Int,
+    val text: FieldReference,
+    val maxLines: FieldReference,
+)
+
+/**
+ * Finds where a reel caption's text is built: the one static method loading [CAPTION_COMPONENT],
+ * [CAPTION_ROLE] and [CAPTION_DESCRIPTION] (585 `LX/09Uk;->A01`). It sets one int field, the line
+ * limit, on a text builder it makes there and keeps in that register up to the build, the one call
+ * handing that builder a [CALLER_CONTEXT] (585 `LX/0IoR;->A1y`). The caption goes into the builder's
+ * one text field in between.
+ */
+internal fun BytecodePatchContext.findCaptionBuild(): CaptionBuild {
     val builders = methodsWithString(CAPTION_COMPONENT).filter {
         AccessFlags.STATIC.isSet(it.accessFlags) && loadsString(it, CAPTION_ROLE) && loadsString(it, CAPTION_DESCRIPTION)
     }
@@ -681,6 +975,15 @@ internal fun BytecodePatchContext.findCaptionBackdrop(): Backdrop {
     ) {
         refuse("$where doesn't keep one new $builderType in v$register from its line limit to its build")
     }
+    // The caption goes into the builder's text field between making it and setting its line limit (588
+    // `LX/0458;->A0A`); a reel with no caption builds an empty one, which gets no box (#490).
+    val texts = (creation + 1 until limit).filter { index ->
+        code[index].opcode == Opcode.IPUT_OBJECT && (code[index] as TwoRegisterInstruction).registerB == register &&
+            ((code[index] as ReferenceInstruction).reference as FieldReference).type == CHAR_SEQUENCE
+    }
+    val textIndex = texts.singleOrNull()
+        ?: refuse("expected $where to put one text into v$register before its line limit, found ${texts.size}")
+    val text = (code[textIndex] as ReferenceInstruction).reference as FieldReference
     val flow = Flow(code, where)
     if (build in flow.targets) refuse("$where jumps straight to where it builds its caption")
     // Dex can lay a block out after the build and jump back from it (the Android 9 build's 09VI does), so
@@ -690,7 +993,18 @@ internal fun BytecodePatchContext.findCaptionBackdrop(): Backdrop {
     if (leadsToBuild.any { it > build && writes(code[it], register) }) {
         refuse("$where sets v$register again on a way back to its caption's build")
     }
+    return CaptionBuild(builder, build, register, builderType, textIndex, text, maxLines)
+}
 
+/**
+ * Finds where an open reel caption gets its dark box: where its text is built ([findCaptionBuild]),
+ * with the box going on through the builder's background style ([findBoxStyle]).
+ */
+internal fun BytecodePatchContext.findCaptionBackdrop(): Backdrop {
+    val caption = findCaptionBuild()
+    val builder = caption.builder
+    val builderType = caption.builderType
+    val host = builder.definingClass
     val style = findBoxStyle(builderType)
     requireReachable(style, host)
     val extension = classDefByOrNull(CAPTION_BACKDROP) ?: refuse("the extension has no $CAPTION_BACKDROP")
@@ -699,8 +1013,9 @@ internal fun BytecodePatchContext.findCaptionBackdrop(): Backdrop {
     }
     if (classDefByOrNull(host)!!.methods.any { it.name == BACKDROP_HELPER }) refuse("$host already has $BACKDROP_HELPER")
     return Backdrop(
-        builder, build, register, builderType,
-        "$builderType->${maxLines.name}:I",
+        builder, caption.buildIndex, caption.register, builderType,
+        "${caption.text.definingClass}->${caption.text.name}:$CHAR_SEQUENCE",
+        "$builderType->${caption.maxLines.name}:I",
         style.setter,
         style.background,
         style.emptyStyle,
@@ -781,9 +1096,9 @@ internal fun BytecodePatchContext.findBoxStyle(builderType: String): BoxStyle {
 
 /**
  * Gives an open reel caption its dark box: right before [Backdrop.builder] builds the caption, a
- * helper on its class reads the builder's line limit and asks [CAPTION_BACKDROP] for a drawable. An
- * open caption is the one built with no line limit. A drawable comes back as a background style on
- * the builder, and null leaves Facebook's caption as it is.
+ * helper on its class reads the builder's line limit and text and asks [CAPTION_BACKDROP] for a
+ * drawable. An open caption is the one built with no line limit. A drawable comes back as a background
+ * style on the builder, and null leaves Facebook's caption as it is.
  */
 internal fun BytecodePatchContext.addCaptionBackdrop(backdrop: Backdrop) {
     val host = backdrop.builder.definingClass
@@ -801,7 +1116,8 @@ internal fun BytecodePatchContext.addCaptionBackdrop(backdrop: Backdrop) {
             0,
             """
                 iget v1, p0, ${backdrop.maxLines}
-                invoke-static { v1 }, $FOR_CAPTION
+                iget-object v0, p0, ${backdrop.text}
+                invoke-static { v1, v0 }, $FOR_CAPTION
                 move-result-object v0
                 if-eqz v0, :facebook
                 sget-object v1, ${backdrop.emptyStyle}

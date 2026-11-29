@@ -12,7 +12,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.facebook.downloads.reel.moreSheet
@@ -42,6 +42,7 @@ import app.morphe.patches.facebook.reels.playerRead
 import app.morphe.patches.facebook.reels.videoCompletes
 import app.morphe.patches.facebook.search.branchTarget
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.util.executeBytecode
 import app.morphe.util.findMutableMethodOf
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -117,6 +118,18 @@ internal const val SET_ASIDE = "$PICTURE_IN_PICTURE->setAside()Z"
 internal const val VIEWER_CONTAINER = "reels_pip_container"
 internal const val VIEWER_CONFIG = "Lcom/facebook/video/reels/pip/ui/ReelsPipViewerConfig;"
 internal const val FRAGMENT_ACTIVITY = "Landroidx/fragment/app/FragmentActivity;"
+internal const val FRAGMENT = "Landroidx/fragment/app/Fragment;"
+
+/** The tag of the window viewer's fragment, which Facebook looks it up by as the window closes. */
+internal const val VIEWER_FRAGMENT = "REELS_PIP_FRAGMENT"
+internal const val WINDOW_NEXT_REEL = "Lapp/morphe/extension/facebook/media/WindowNextReel;"
+internal const val CLOSE_VIEWER_STUB = "closeViewer"
+internal const val OPEN_VIEWER_STUB = "openViewer"
+internal const val CLOSE_VIEWER_HELPER = "hushCloseViewer"
+internal const val OPEN_VIEWER_HELPER = "hushOpenViewer"
+/** The extension's stub the patch fills with a write of ReelsPipUtil's armed player, through [VIEWER_PLAYER_HELPER] (#626). */
+internal const val VIEWER_PLAYER_STUB = "viewerPlayer"
+internal const val VIEWER_PLAYER_HELPER = "hushViewerPlayer"
 
 internal const val VIEWER_ID = "$PICTURE_IN_PICTURE->viewerId(${ACTIVITY}I)I"
 
@@ -202,7 +215,9 @@ internal const val SHOWN_AGAIN = "$PICTURE_IN_PICTURE->shownAgain(${VIEW}I)V"
  * - Android 12, an activity, ReelsPipUtil's check (answered first by the extension already).
  * - For the deep-dive surface, a flag in the same MobileConfig config as the Reels arming's ad and
  *   live flags (581 0x10107b2 slot 5, 580 0x10107b6 slot 5, 577 0x10107bb slot 5). A no disarms.
- *   The extension answers it.
+ *   The extension answers it. 588 moved the surface's compare and this flag into a method of the
+ *   arming's class ([surfaceFlagChecks]), which answers yes for any other surface, so there the
+ *   extension answers that method's result.
  * - An ad (one with ad info: disarmed unless it's an affiliate ad, `is_affiliate_ad`, and that
  *   config's slot 12 says yes), a live video (`if_video_broadcast.is_live_streaming` disarms unless
  *   slot 8 says yes), no video id, a shape picture-in-picture can't take. These stay Facebook's,
@@ -218,6 +233,16 @@ internal const val SHOWN_AGAIN = "$PICTURE_IN_PICTURE->shownAgain(${VIEW}I)V"
  * extension hears each view hidden and keeps how it showed, and the handler's call that shows it
  * again goes through the extension, which puts that back.
  *
+ * The handler opens that viewer around the armed player's video view (588 `LX/05mn;->FjY()`, the
+ * one View it asks the player for) and opens nothing when there's none, leaving the whole screen,
+ * comment bar and all, squeezed into the window. A video opened full screen from the feed or a
+ * Page's reels grid plays in a player of its own there, but Facebook arms the window for the player
+ * it played in before, which let go of its view: the Watch viewer arms Facebook's front player as it
+ * resumes, and the step scheduling each arming (588 `LX/0DYo;->A07`, updatePiPParams) then skips
+ * every later ask for the same video. A moment after each arming the extension asks the armed
+ * player for its view the handler's way, and when there's none it arms the window again for the
+ * player that last played, if that one has a view on the armed screen (#495).
+ *
  * A reel floating from the full-screen viewer has the viewer at the root of the window's task, and a
  * link opened from another app starts that viewer for its page: Android only brought the reel back.
  * A link that builds Facebook's main screen under its page cleared the window's task instead. The
@@ -232,7 +257,7 @@ internal const val SHOWN_AGAIN = "$PICTURE_IN_PICTURE->shownAgain(${VIEW}I)V"
  * In the default selection with its switch off: it changes what leaving Facebook does.
  */
 @Suppress("unused")
-val pictureInPicturePatch = bytecodePatch(
+val pictureInPicturePatch = patch(
     // The README table check reads this literal; PATCH carries the same text for the messages.
     name = "Picture-in-picture",
     description = "Keeps reels and videos from the Reels and Video tabs, or full screen, playing in a small " +
@@ -243,7 +268,7 @@ val pictureInPicturePatch = bytecodePatch(
     dependsOn(settingsPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         val check = findPipCheck()
         val step = findArmingStep(check)
         val gate = findSurfaceGate(step)
@@ -269,6 +294,12 @@ val pictureInPicturePatch = bytecodePatch(
             patchLog.warning("${exception.message}, so landscape reels open no window.")
         }
         applyArming(arming, player.play.definingClass, videoParams)
+        // Arming for the player that played once the armed one has no video view (#495); the window opens without it.
+        try {
+            fillVideoView(player.play.definingClass, findVideoViewCall(player.play.definingClass))
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so a video opened full screen from the feed may put the whole screen in the window.")
+        }
         disarms.forEach { applyDisarm(it) }
         applyPlayer(player)
         applyPlayerEnd(playerEnd)
@@ -282,11 +313,31 @@ val pictureInPicturePatch = bytecodePatch(
         applyViewerId(opening)
         applyTopicFlag(topic)
         applyHome(home)
+        // Found once: the restore below changes the show it's found by.
+        val restore = try {
+            findScreenRestore(opening)
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so a reel back from the window may show Facebook's switcher button " +
+                "and a reel in the window can't go on to the next one.")
+            null
+        }
         // Showing the screen back from the window as it was (#126); the window works without it.
-        try {
-            applyScreenRestore(findScreenRestore(opening))
+        if (restore != null) try {
+            applyScreenRestore(restore)
         } catch (exception: PatchException) {
             patchLog.warning("${exception.message}, so a reel back from the window may show Facebook's switcher button.")
+        }
+        // The window going on to the next reel (#578); without it a reel in the window plays over and over, as Facebook has it.
+        if (restore != null) try {
+            fillWindowViewer(findWindowViewerClose(restore.shower), opening)
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so a reel in the window can't go on to the next one.")
+        }
+        // The next reel's video in the window's viewer (#626); without it the window keeps the reel that ended, which plays again.
+        try {
+            fillViewerPlayer(findArmedPlayerField(arming, player.play.definingClass))
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so a reel in the window can't go on to the next one.")
         }
         // A page started while a reel floats gets a task of its own (#126); the window works without it.
         try {
@@ -708,6 +759,51 @@ private fun helper(
     MutableMethodImplementation(registers),
 ).toMutable().apply { addInstructions(0, smali) }
 
+/** The extension's stub the patch fills with the handler's own call for the armed player's view. */
+internal const val VIDEO_VIEW_STUB = "videoView"
+
+/**
+ * The calls [holders] make on [player] that take nothing and answer a View. In the classes loading
+ * [VIEWER_CONTAINER] that's the one call by which Facebook's window handler asks the armed player
+ * for the view its video shows in (588 `LX/05mn;->FjY()`), returning with no viewer opened when
+ * there's none.
+ */
+internal fun videoViewCalls(holders: List<ClassDef>, player: String): List<MethodReference> = holders
+    .flatMap { it.methods }
+    .flatMap { it.calls() }
+    .filter { it.definingClass == player && it.parameterTypes.isEmpty() && it.returnType == VIEW }
+    .distinctBy { it.toString() }
+
+/** The handler's one call for the armed player's view. Changes nothing. */
+internal fun BytecodePatchContext.findVideoViewCall(player: String): MethodReference {
+    val holders = classDefByStrings(VIEWER_CONTAINER, StringComparisonType.EQUALS).filterNot { it.type.startsWith(EXTENSION_CLASSES) }
+    val calls = videoViewCalls(holders, player)
+    return calls.singleOrNull()
+        ?: refuse("expected the classes loading \"$VIEWER_CONTAINER\" to ask $player for one view, found ${calls.map { it.name }}")
+}
+
+/**
+ * Fills the extension's video view stub with [call]: a moment after each arming, the extension asks
+ * the armed player for its video view as the handler will, and arms the window again for the player
+ * that last played when there's none (#495).
+ */
+internal fun BytecodePatchContext.fillVideoView(player: String, call: MethodReference) {
+    val stub = mutableClassDefBy(PICTURE_IN_PICTURE).methods.singleOrNull {
+        it.name == VIDEO_VIEW_STUB && it.returnType == VIEW && AccessFlags.STATIC.isSet(it.accessFlags) &&
+            it.shape() == listOf("Ljava/lang/Object;")
+    } ?: refuse("$PICTURE_IN_PICTURE has no static $VIEW $VIDEO_VIEW_STUB(Object)")
+    val kind = if (AccessFlags.INTERFACE.isSet(classDefBy(player).accessFlags)) "interface" else "virtual"
+    stub.addInstructions(
+        0,
+        """
+            check-cast p0, $player
+            invoke-$kind { p0 }, $call
+            move-result-object p0
+            return-object p0
+        """,
+    )
+}
+
 /** Each disarm tells the extension first. */
 internal fun BytecodePatchContext.applyDisarm(disarm: Method) {
     mutableClassDefBy(disarm.definingClass).findMutableMethodOf(disarm).addInstruction(0, "invoke-static { }, $DISARMED")
@@ -1023,17 +1119,35 @@ internal fun homeGateAt(home: Method, gate: Method, check: Method): Int {
 }
 
 /**
- * Where the Video tab's arming [home] reads its flag for [VIDEO_TAB_SURFACE]: the move-result of the
- * first MobileConfig boolean read after it loads that name, when an if-nez on it follows and a no
- * falls through into one of ReelsPipUtil's [disarms]. 587 (09Ha.A08 on arm64) loads constants into
- * other registers first and tests with an if-eqz, so its no is the jump, which reaches the disarm
- * past more constant loads. -1 otherwise. Changes nothing.
+ * The methods of [holder] answering the Video tab's flag for a surface: each loads
+ * [VIDEO_TAB_SURFACE], reads a MobileConfig boolean and answers a boolean, yes for any other surface.
+ * 588 moved the compare and the flag out of the arming into one (`shouldEnablePipForCurrentSurface`).
  */
-internal fun homeFlagAt(home: Method, disarms: List<Method>): Int {
+internal fun surfaceFlagChecks(holder: ClassDef): List<Method> = holder.methods.filter { method ->
+    method.returnType == "Z" && holdsString(method, VIDEO_TAB_SURFACE) &&
+        method.implementation?.instructions?.any(::isFlagRead) == true
+}
+
+/** Whether [instruction] calls one of [surfaceChecks]. */
+private fun asksSurfaceCheck(instruction: Instruction, surfaceChecks: List<Method>): Boolean =
+    called(instruction)?.let { call -> surfaceChecks.any { callsCheck(call, it) } } == true
+
+/**
+ * Where the Video tab's arming [home] reads its flag for [VIDEO_TAB_SURFACE]: the move-result of the
+ * first MobileConfig boolean read after it loads that name, or where it loads none, of its first
+ * call of one of [surfaceChecks], when an if-nez on it follows and a no falls through into one of
+ * ReelsPipUtil's [disarms]. 587 (09Ha.A08 on arm64) loads constants into other registers first and
+ * tests with an if-eqz, so its no is the jump, which reaches the disarm past more constant loads.
+ * -1 otherwise. Changes nothing.
+ */
+internal fun homeFlagAt(home: Method, disarms: List<Method>, surfaceChecks: List<Method>): Int {
     val code = home.implementation?.instructions?.toList().orEmpty()
     val named = code.indexOfFirst { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == VIDEO_TAB_SURFACE }
-    if (named < 0) return -1
-    val read = (named + 1 until code.size).firstOrNull { isFlagRead(code[it]) } ?: return -1
+    val read = if (named >= 0) {
+        (named + 1 until code.size).firstOrNull { isFlagRead(code[it]) }
+    } else {
+        code.indices.firstOrNull { asksSurfaceCheck(code[it], surfaceChecks) }
+    } ?: return -1
     val result = code.getOrNull(read + 1)
     if (result?.opcode != Opcode.MOVE_RESULT) return -1
     val flag = (result as OneRegisterInstruction).registerA
@@ -1054,9 +1168,15 @@ internal fun homeFlagAt(home: Method, disarms: List<Method>): Int {
     return if (disarming) read + 1 else -1
 }
 
-/** Whether [method] is the Video tab's arming: it loads [VIDEO_TAB_SURFACE] and asks ReelsPipUtil's [check]. */
-internal fun isHome(method: Method, check: Method): Boolean =
-    holdsString(method, VIDEO_TAB_SURFACE) && method.implementation?.instructions?.any { asksCheck(it, check) } == true
+/**
+ * Whether [method] is the Video tab's arming: it asks ReelsPipUtil's [check] and loads
+ * [VIDEO_TAB_SURFACE] or calls one of [surfaceChecks], its class's methods holding that name.
+ */
+internal fun isHome(method: Method, check: Method, surfaceChecks: List<Method>): Boolean {
+    val code = method.implementation?.instructions?.toList() ?: return false
+    return code.any { asksCheck(it, check) } &&
+        (holdsString(method, VIDEO_TAB_SURFACE) || code.any { asksSurfaceCheck(it, surfaceChecks) })
+}
 
 /** The Video tab's arming and the move-results of its copy of the gate and of its flag. */
 internal class Home(val method: Method, val gate: Int, val flag: Int)
@@ -1065,13 +1185,16 @@ internal class Home(val method: Method, val gate: Int, val flag: Int)
 internal fun BytecodePatchContext.findHome(check: Method, gate: Method, disarms: List<Method>): Home {
     val homes = classDefByStrings(VIDEO_TAB_SURFACE, StringComparisonType.EQUALS)
         .filterNot { it.type.startsWith(EXTENSION_CLASSES) }
-        .flatMap { holder -> holder.methods.filter { isHome(it, check) } }
-    val home = homes.singleOrNull()
-        ?: refuse("expected one method loading \"$VIDEO_TAB_SURFACE\" that calls the check, found ${homes.size}")
+        .flatMap { holder ->
+            val surfaceChecks = surfaceFlagChecks(holder)
+            holder.methods.filter { isHome(it, check, surfaceChecks) }.map { it to surfaceChecks }
+        }
+    val (home, surfaceChecks) = homes.singleOrNull()
+        ?: refuse("expected one method naming \"$VIDEO_TAB_SURFACE\" that calls the check, found ${homes.size}")
     val where = "${home.definingClass}->${home.name}"
     val gateAt = homeGateAt(home, gate, check)
     if (gateAt < 0) refuse("$where has no copy of ${gate.definingClass}->${gate.name} before it asks ${check.name}")
-    val flagAt = homeFlagAt(home, disarms)
+    val flagAt = homeFlagAt(home, disarms, surfaceChecks)
     if (flagAt < 0) refuse("$where reads no MobileConfig flag after \"$VIDEO_TAB_SURFACE\" whose no disarms")
     val code = home.implementation!!.instructions.toList()
     for (at in listOf(gateAt, flagAt)) {
@@ -1180,6 +1303,160 @@ internal fun BytecodePatchContext.applyScreenRestore(restore: ScreenRestore) {
     }
     shower.replaceInstruction(show, "invoke-static { v${registers.registerC}, v${registers.registerD} }, $SHOWN_AGAIN")
 }
+
+/**
+ * Facebook's close of the window viewer as the window closes, in [owner]: the screen's fragment
+ * manager, its look-up of the fragment tagged [VIEWER_FRAGMENT] and the call the fragment found is
+ * removed by. 588: `getSupportFragmentManager()LX/00aq;`, `LX/00aq;->A0R(String)`, `LX/07cy;->A0x`.
+ */
+internal class ViewerClose(val owner: String, val manager: MethodReference, val find: MethodReference, val remove: MethodReference)
+
+private val INVOKES = setOf(
+    Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE, Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE,
+    Opcode.INVOKE_DIRECT, Opcode.INVOKE_DIRECT_RANGE, Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE,
+)
+
+/**
+ * In [shower], the method that shows the screen again as the window closes (588 `LX/0dvf;->A07`),
+ * the fragment manager it asks the screen for before looking up [VIEWER_FRAGMENT], that look-up, and
+ * the static call after it taking the fragment and the manager. Changes nothing.
+ */
+internal fun findWindowViewerClose(shower: Method): ViewerClose {
+    val code = shower.implementation?.instructions?.toList().orEmpty()
+    val tag = code.indexOfFirst { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == VIEWER_FRAGMENT }
+    val where = "${shower.definingClass}->${shower.name}"
+    if (tag < 0) refuse("$where doesn't look up \"$VIEWER_FRAGMENT\"")
+    fun callAt(at: Int): MethodReference? =
+        if (code[at].opcode in INVOKES) (code[at] as ReferenceInstruction).reference as? MethodReference else null
+    val manager = (tag - 1 downTo 0).firstNotNullOfOrNull { at ->
+        callAt(at)?.takeIf { it.definingClass == FRAGMENT_ACTIVITY && it.name == "getSupportFragmentManager" && it.parameterTypes.isEmpty() }
+    } ?: refuse("$where asks the screen for no fragment manager before looking up \"$VIEWER_FRAGMENT\"")
+    val findAt = (tag + 1 until code.size).firstOrNull { at ->
+        callAt(at)?.let { it.definingClass == manager.returnType && it.parameterList() == listOf(STRING_TYPE) && it.returnType == FRAGMENT } == true
+    } ?: refuse("$where looks \"$VIEWER_FRAGMENT\" up in no (String) Fragment call of ${manager.returnType}")
+    if (code[findAt].opcode != Opcode.INVOKE_VIRTUAL) refuse("$where looks \"$VIEWER_FRAGMENT\" up by ${code[findAt].opcode}")
+    val remove = (findAt + 1 until code.size).firstNotNullOfOrNull { at ->
+        callAt(at)?.takeIf {
+            code[at].opcode == Opcode.INVOKE_STATIC && it.parameterList() == listOf(FRAGMENT, manager.returnType) && it.returnType == "V"
+        }
+    } ?: refuse("$where removes the fragment it found through no static (Fragment, ${manager.returnType}) call")
+    return ViewerClose(shower.definingClass, manager, callAt(findAt)!!, remove)
+}
+
+/**
+ * Fills the extension's window viewer stubs. [CLOSE_VIEWER_STUB] closes the viewer as Facebook does as
+ * the window closes, through a helper on [close]'s class, true when there was one; [OPEN_VIEWER_STUB]
+ * opens it with a config the extension makes, through [opening] and a helper on its class. Both
+ * helpers sit in Facebook's own classes, so the calls are theirs to make (#578).
+ */
+internal fun BytecodePatchContext.fillWindowViewer(close: ViewerClose, opening: Method) {
+    if (!AccessFlags.STATIC.isSet(opening.accessFlags)) refuse("${opening.definingClass}->${opening.name} isn't static")
+    val closing = """
+        check-cast p0, $FRAGMENT_ACTIVITY
+        invoke-virtual { p0 }, ${close.manager}
+        move-result-object v0
+        const-string v1, "$VIEWER_FRAGMENT"
+        invoke-virtual { v0, v1 }, ${close.find}
+        move-result-object v1
+        if-eqz v1, :none
+        invoke-static { v1, v0 }, ${close.remove}
+        const/4 v0, 0x1
+        return v0
+        :none
+        const/4 v0, 0x0
+        return v0
+    """
+    mutableClassDefBy(close.owner).methods.add(helper(close.owner, CLOSE_VIEWER_HELPER, listOf(ACTIVITY), 3, closing, "Z"))
+    val opens = """
+        check-cast p0, $FRAGMENT_ACTIVITY
+        check-cast p1, $VIEWER_CONFIG
+        invoke-static { p0, p1 }, ${opening.definingClass}->${opening.name}($FRAGMENT_ACTIVITY$VIEWER_CONFIG)V
+        const/4 p0, 0x1
+        return p0
+    """
+    mutableClassDefBy(opening.definingClass).methods.add(
+        helper(opening.definingClass, OPEN_VIEWER_HELPER, listOf(ACTIVITY, OBJECT_TYPE), 2, opens, "Z"),
+    )
+    val stubs = mutableClassDefBy(WINDOW_NEXT_REEL).methods
+    val closeStub = stubs.singleOrNull {
+        it.name == CLOSE_VIEWER_STUB && AccessFlags.STATIC.isSet(it.accessFlags) && it.returnType == "Z" && it.shape() == listOf(ACTIVITY)
+    } ?: refuse("$WINDOW_NEXT_REEL has no static boolean $CLOSE_VIEWER_STUB(Activity)")
+    val openStub = stubs.singleOrNull {
+        it.name == OPEN_VIEWER_STUB && AccessFlags.STATIC.isSet(it.accessFlags) && it.returnType == "Z" &&
+            it.shape() == listOf(ACTIVITY, OBJECT_TYPE)
+    } ?: refuse("$WINDOW_NEXT_REEL has no static boolean $OPEN_VIEWER_STUB(Activity, Object)")
+    // The answer goes back in p0, which the stub has handed over by then.
+    closeStub.addInstructions(
+        0,
+        """
+            invoke-static { p0 }, ${close.owner}->$CLOSE_VIEWER_HELPER($ACTIVITY)Z
+            move-result p0
+            return p0
+        """,
+    )
+    openStub.addInstructions(
+        0,
+        """
+            invoke-static { p0, p1 }, ${opening.definingClass}->$OPEN_VIEWER_HELPER($ACTIVITY$OBJECT_TYPE)Z
+            move-result p0
+            return p0
+        """,
+    )
+}
+
+/**
+ * The static field ReelsPipUtil's [arming] keeps its [player] in, the one the window's classes
+ * among [viewers] read as the viewer opens and moves that player's video in (588 `LX/0DYo;->A06`):
+ * the one static of the player's type in the arming's own class that the arming writes, when a
+ * viewer class reads it. Null otherwise. Changes nothing.
+ */
+internal fun armedPlayerField(arming: Method, player: String, viewers: List<ClassDef>): FieldReference? {
+    fun fields(method: Method, opcode: Opcode) = method.implementation?.instructions?.toList().orEmpty()
+        .filter { it.opcode == opcode }
+        .mapNotNull { (it as ReferenceInstruction).reference as? FieldReference }
+        .filter { it.definingClass == arming.definingClass && it.type == player }
+    val written = fields(arming, Opcode.SPUT_OBJECT).distinctBy(FieldReference::toString).singleOrNull() ?: return null
+    val read = viewers.any { viewer -> viewer.methods.any { method -> fields(method, Opcode.SGET_OBJECT).any { it.toString() == written.toString() } } }
+    return written.takeIf { read }
+}
+
+/** ReelsPipUtil's armed player field, as [armedPlayerField] finds it. Changes nothing. */
+internal fun BytecodePatchContext.findArmedPlayerField(arming: Method, player: String): FieldReference {
+    val viewers = classDefByStrings(VIEWER_CONTAINER, StringComparisonType.EQUALS).filterNot { it.type.startsWith(EXTENSION_CLASSES) }
+    return armedPlayerField(arming, player, viewers)
+        ?: refuse("${arming.definingClass}->${arming.name} keeps its player in no one static the window's viewer reads")
+}
+
+/**
+ * Fills the extension's [VIEWER_PLAYER_STUB]: it writes the player it's handed into ReelsPipUtil's
+ * armed player [field], through a helper in ReelsPipUtil, and answers true. The window's viewer moves
+ * in the video of that player as it opens, and ReelsPipUtil's own arming writes it only while no
+ * window is open, so a viewer opened again for the next reel took the one that ended (#626).
+ */
+internal fun BytecodePatchContext.fillViewerPlayer(field: FieldReference) {
+    val hands = """
+        check-cast p0, ${field.type}
+        sput-object p0, $field
+        const/4 p0, 0x1
+        return p0
+    """
+    mutableClassDefBy(field.definingClass).methods.add(helper(field.definingClass, VIEWER_PLAYER_HELPER, listOf(OBJECT_TYPE), 1, hands, "Z"))
+    val stub = mutableClassDefBy(WINDOW_NEXT_REEL).methods.singleOrNull {
+        it.name == VIEWER_PLAYER_STUB && AccessFlags.STATIC.isSet(it.accessFlags) && it.returnType == "Z" && it.shape() == listOf(OBJECT_TYPE)
+    } ?: refuse("$WINDOW_NEXT_REEL has no static boolean $VIEWER_PLAYER_STUB(Object)")
+    // The answer goes back in p0, which the stub has handed over by then.
+    stub.addInstructions(
+        0,
+        """
+            invoke-static { p0 }, ${field.definingClass}->$VIEWER_PLAYER_HELPER($OBJECT_TYPE)Z
+            move-result p0
+            return p0
+        """,
+    )
+}
+
+private const val STRING_TYPE = "Ljava/lang/String;"
+private const val OBJECT_TYPE = "Ljava/lang/Object;"
 
 private const val ANDROID_CONTEXT = "Landroid/content/Context;"
 private const val ANDROID_INTENT = "Landroid/content/Intent;"

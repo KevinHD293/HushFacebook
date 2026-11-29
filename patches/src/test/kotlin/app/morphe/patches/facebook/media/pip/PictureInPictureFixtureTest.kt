@@ -55,7 +55,9 @@ import java.io.File
  * settings fetch and lambda cases) before the check, and the flag after the name whose no falls
  * into a disarm, both answered through the extension in their own registers. And the viewer
  * opening's hide of each view of the screen, heard by the extension first, and the one method that
- * shows them again, through the extension (#126).
+ * shows them again, through the extension (#126). And the video view stub making the window
+ * handler's own call for the armed player's view (#495). And the window viewer's close by its tag and
+ * its opening again, through helpers in Facebook's own classes the extension's stubs call (#578).
  */
 class PictureInPictureFixtureTest {
     private fun Method.code(): List<Instruction> = implementation!!.instructions.toList()
@@ -66,7 +68,7 @@ class PictureInPictureFixtureTest {
         get() = (this as? ReferenceInstruction)?.reference as? MethodReference
 
     /** Builds whose Reels surface gate reads its answer straight off the settings, with no lambda cases. */
-    private val caselessGate = setOf("586.0.0.52.53", "587.0.0.39.55")
+    private val caselessGate = setOf("586.0.0.52.53", "588.0.0.42.55")
 
     private fun declaredBundles(): Map<String, List<File>> {
         val versions = AppCompatibilities.facebook().single().targets.mapNotNull { it.version }.toSet()
@@ -174,13 +176,17 @@ class PictureInPictureFixtureTest {
                     (resumeAt until resumeCheckAt).none { isFlagRead(originalResume[it]) })
 
                 val homeHolders = FixtureDex.classesHolding(bundle, VIDEO_TAB_SURFACE).filterNot { it.type.startsWith(EXTENSION_CLASSES) }
-                val homes = homeHolders.flatMap { homeHolder -> homeHolder.methods.filter { isHome(it, check) } }
-                assertEquals("$name: methods loading \"$VIDEO_TAB_SURFACE\" that call the check", 1, homes.size)
+                val homes = homeHolders.flatMap { homeHolder ->
+                    val surfaceChecks = surfaceFlagChecks(homeHolder)
+                    homeHolder.methods.filter { isHome(it, check, surfaceChecks) }
+                }
+                assertEquals("$name: methods naming \"$VIDEO_TAB_SURFACE\" that call the check", 1, homes.size)
                 val home = homes.single()
                 val homeClass = homeHolders.single { it.type == home.definingClass }
+                val surfaceChecks = surfaceFlagChecks(homeClass)
                 val originalHome = home.code()
                 val copyAt = homeGateAt(home, gate, check)
-                val homeFlag = homeFlagAt(home, disarms)
+                val homeFlag = homeFlagAt(home, disarms, surfaceChecks)
                 val homeCheckAt = originalHome.indexOfFirst { it.call?.name == check.name && it.call?.definingClass == check.definingClass }
                 assertTrue("$name: ${home.definingClass}->${home.name} has no copy of ${gate.name} before the check",
                     copyAt in 1 until homeCheckAt)
@@ -201,7 +207,10 @@ class PictureInPictureFixtureTest {
                     assertEquals("$name: the copy asks what the gate asks",
                         gate.code()[gateAnswer].call.toString(), originalHome[copyAt - 1].call.toString())
                 }
-                assertTrue("$name: the flag read isn't a MobileConfig boolean read", isFlagRead(originalHome[homeFlag - 1]))
+                // 588 reads the flag in a method of the arming's class, which the arming asks.
+                val homeRead = originalHome[homeFlag - 1]
+                assertTrue("$name: the flag read isn't a MobileConfig boolean read or a surface check", isFlagRead(homeRead) ||
+                    surfaceChecks.any { homeRead.call?.definingClass == it.definingClass && homeRead.call?.name == it.name })
                 val homeGateRegister = (originalHome[copyAt] as OneRegisterInstruction).registerA
                 val homeFlagRegister = (originalHome[homeFlag] as OneRegisterInstruction).registerA
                 assertTrue("$name: the copy's answer v$homeGateRegister isn't a local of ${home.localRegisterCount()}",
@@ -243,7 +252,15 @@ class PictureInPictureFixtureTest {
                 assertNotNull("$name: ${listener.type} keeps no single player that its end-of-video step reads", endRead)
 
                 val context = PatchContexts.of((listOf(util, holder, owner, runnable, topic, homeClass, paramsClass, listener) + viewers + listOf(
-                    ExtensionDex.classDef(PICTURE_IN_PICTURE), ExtensionDex.classDef(SETTINGS_STATUS))).distinctBy { it.type })
+                    ExtensionDex.classDef(PICTURE_IN_PICTURE), ExtensionDex.classDef(SETTINGS_STATUS),
+                    ExtensionDex.classDef(WINDOW_NEXT_REEL))).distinctBy { it.type })
+                // #578: the window's viewer is closed by its tag, as Facebook closes it with the window.
+                val viewerClose = findWindowViewerClose(shower)
+                assertEquals("$name: the close asks the screen for its fragment manager", FRAGMENT_ACTIVITY, viewerClose.manager.definingClass)
+                assertEquals("$name: the close finds a fragment", FRAGMENT, viewerClose.find.returnType)
+                assertEquals("$name: the close finds it in the screen's manager", viewerClose.manager.returnType, viewerClose.find.definingClass)
+                assertEquals("$name: the removal takes the fragment and the manager", listOf(FRAGMENT, viewerClose.manager.returnType),
+                    viewerClose.remove.parameterTypes.map(CharSequence::toString))
                 pictureInPicturePatch.execute(context)
 
                 val patched = context.mutableClassDefBy(check.definingClass).methods.single {
@@ -369,6 +386,18 @@ class PictureInPictureFixtureTest {
                     (viewStub[0] as ReferenceInstruction).reference.toString())
                 assertEquals("$name: the view stub reads the attached view", viewField.toString(),
                     (viewStub[1] as ReferenceInstruction).reference.toString())
+                // #495: the video view stub makes the one call by which the window's handler asks the armed player
+                // for its view.
+                val videoViews = videoViewCalls(viewers, play.definingClass)
+                assertEquals("$name: the views the window's classes ask the player for", 1, videoViews.size)
+                val videoStub = context.mutableClassDefBy(PICTURE_IN_PICTURE).methods.single { it.name == VIDEO_VIEW_STUB }.code()
+                assertEquals("$name: the video view stub's shape",
+                    listOf(Opcode.CHECK_CAST, Opcode.INVOKE_VIRTUAL, Opcode.MOVE_RESULT_OBJECT, Opcode.RETURN_OBJECT),
+                    videoStub.take(4).map { it.opcode })
+                assertEquals("$name: the video view stub casts to the player", play.definingClass,
+                    (videoStub[0] as ReferenceInstruction).reference.toString())
+                assertEquals("$name: the video view stub asks what the handler asks", videoViews.single().toString(),
+                    videoStub[1].call.toString())
                 for (disarm in disarms) {
                     assertEquals("$name: ${disarm.name}'s first call", DISARMED, patchedOf(disarm).code()[0].call.toString())
                 }
@@ -428,6 +457,39 @@ class PictureInPictureFixtureTest {
                 assertEquals("$name: the view and visibility handed over", listOf(shownView.registerC, shownView.registerD),
                     listOf(showing.registerC, showing.registerD))
                 assertEquals("$name: the rest of Facebook's handler", originalShower.size, shown.size)
+
+                // #578: the extension's stubs close the window's viewer and open it again through helpers in Facebook's classes.
+                val closeHelper = context.mutableClassDefBy(shower.definingClass).methods.single { it.name == CLOSE_VIEWER_HELPER }.code()
+                assertEquals("$name: the close helper's calls", listOf(viewerClose.manager, viewerClose.find, viewerClose.remove).map { it.toString() },
+                    closeHelper.mapNotNull { it.call }.map { it.toString() })
+                val openHelper = context.mutableClassDefBy(opening.definingClass).methods.single { it.name == OPEN_VIEWER_HELPER }.code()
+                assertEquals("$name: the open helper opens as Facebook does", listOf("${opening.definingClass}->${opening.name}"),
+                    openHelper.mapNotNull { it.call }.map { "${it.definingClass}->${it.name}" })
+                val stubs = context.mutableClassDefBy(WINDOW_NEXT_REEL).methods
+                for ((stub, helper) in listOf(
+                    CLOSE_VIEWER_STUB to "${shower.definingClass}->$CLOSE_VIEWER_HELPER",
+                    OPEN_VIEWER_STUB to "${opening.definingClass}->$OPEN_VIEWER_HELPER",
+                )) {
+                    val call = stubs.single { it.name == stub }.code()[0].call
+                    assertEquals("$name: $stub's first call", helper, call?.let { "${it.definingClass}->${it.name}" })
+                }
+                // #626: the viewer moves in the video of ReelsPipUtil's armed player, which the stub sets for the next reel.
+                val armedPlayer = armedPlayerField(arm, play.definingClass, viewers)
+                assertNotNull("$name: ${arm.name} keeps its player in no one static the window's viewer reads", armedPlayer)
+                assertEquals("$name: the armed player's owner", util.type, armedPlayer!!.definingClass)
+                val handHelper = context.mutableClassDefBy(util.type).methods.single { it.name == VIEWER_PLAYER_HELPER }.code()
+                assertEquals("$name: the hand helper's shape",
+                    listOf(Opcode.CHECK_CAST, Opcode.SPUT_OBJECT, Opcode.CONST_4, Opcode.RETURN), handHelper.map { it.opcode })
+                assertEquals("$name: the hand helper casts to the player", play.definingClass,
+                    (handHelper[0] as ReferenceInstruction).reference.toString())
+                assertEquals("$name: the hand helper writes the armed player", armedPlayer.toString(),
+                    (handHelper[1] as ReferenceInstruction).reference.toString())
+                assertEquals("$name: the hand helper answers true", 1, (handHelper[2] as NarrowLiteralInstruction).narrowLiteral)
+                val handStub = stubs.single { it.name == VIEWER_PLAYER_STUB }.code()
+                assertEquals("$name: $VIEWER_PLAYER_STUB's first call", "${util.type}->$VIEWER_PLAYER_HELPER",
+                    handStub[0].call?.let { "${it.definingClass}->${it.name}" })
+                assertEquals("$name: $VIEWER_PLAYER_STUB answers the helper's answer",
+                    listOf(Opcode.MOVE_RESULT, Opcode.RETURN), handStub.drop(1).take(2).map { it.opcode })
 
                 val resumed = patchedOf(resume).code()
                 val swapped = resumed[resumeAt + 1] as RegisterRangeInstruction

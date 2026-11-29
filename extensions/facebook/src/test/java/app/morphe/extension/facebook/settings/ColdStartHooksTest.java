@@ -12,11 +12,11 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import com.facebook.graphql.model.GraphQLComment;
@@ -47,11 +47,14 @@ import app.morphe.extension.facebook.chats.MessengerCardForTests;
 import app.morphe.extension.facebook.chats.MessengerHandoffForTests;
 import app.morphe.extension.facebook.chats.MessengerIconForTests;
 import app.morphe.extension.facebook.chats.OriginalChatMediaForTests;
+import app.morphe.extension.facebook.chats.ShareToChatsForTests;
+import app.morphe.extension.facebook.chats.ChatBackgroundForTests;
 import app.morphe.extension.facebook.composer.TagSuggestionsForTests;
 import app.morphe.extension.facebook.download.ClipboardLinkForTests;
 import app.morphe.extension.facebook.download.CommentGifForTests;
 import app.morphe.extension.facebook.download.CommentPhotoForTests;
 import app.morphe.extension.facebook.download.CommentVideoForTests;
+import app.morphe.extension.facebook.download.FileDownloadsForTests;
 import app.morphe.extension.facebook.download.MediaDownload;
 import app.morphe.extension.facebook.download.PhotoMenuItemForTests;
 import app.morphe.extension.facebook.download.PlayerSourcesForTests;
@@ -74,6 +77,7 @@ import app.morphe.extension.facebook.font.OwnFont;
 import app.morphe.extension.facebook.comments.DefaultCommentOrderForTests;
 import app.morphe.extension.facebook.comments.CommentSearchForTests;
 import app.morphe.extension.facebook.comments.CommentSheetOptions;
+import app.morphe.extension.facebook.comments.FakeReplyPager;
 import app.morphe.extension.facebook.comments.FullHeightComments;
 import app.morphe.extension.facebook.comments.MetaAiSummaries;
 import app.morphe.extension.facebook.media.HdrBrightnessForTests;
@@ -97,7 +101,6 @@ import app.morphe.extension.facebook.menu.MenuSectionsForTests;
 import app.morphe.extension.facebook.misc.MetaUpsells;
 import app.morphe.extension.facebook.menu.MenuSettingsRow;
 import app.morphe.extension.facebook.misc.AnalyticsUploads;
-import app.morphe.extension.facebook.misc.AppIcons;
 import app.morphe.extension.facebook.misc.HeaderText;
 import app.morphe.extension.facebook.misc.LocationPrompts;
 import app.morphe.extension.facebook.misc.ScreenshotDetection;
@@ -114,6 +117,7 @@ import app.morphe.extension.facebook.navigation.HiddenTabsForTests;
 import app.morphe.extension.facebook.navigation.ReelsTabForTests;
 import app.morphe.extension.facebook.navigation.StartTabRouteForTests;
 import app.morphe.extension.facebook.notifications.NotificationKindsForTests;
+import app.morphe.extension.facebook.profile.FriendListForTests;
 import app.morphe.extension.facebook.profile.LocalProfileCounts;
 import app.morphe.extension.facebook.profile.ProfileNotesForTests;
 import app.morphe.extension.facebook.reels.DoubleTapLike;
@@ -142,6 +146,7 @@ import app.morphe.extension.facebook.stories.StoryRings;
 import app.morphe.extension.facebook.stories.StoryTapsForTests;
 import app.morphe.extension.facebook.stories.StoryUpload;
 import app.morphe.extension.facebook.stories.StoryViewerCleanup;
+import app.morphe.extension.facebook.stories.StoryViewerCleanupForTests;
 import app.morphe.extension.facebook.stories.SuggestedStoriesForTests;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.PauseForTests;
@@ -265,6 +270,7 @@ public class ColdStartHooksTest {
                 LocalProfileCounts.text("812 friends"));
         assertFalse("a post row built before the context got Save", PostActionButtonsForTests.addsSave());
         assertFalse("a post row built before the context got Download", PostActionButtonsForTests.addsDownload());
+        assertFalse("a post row built before the context lost its tap", PostActionButtonsForTests.leavesTheTapOff());
         assertFalse("a Marketplace feed query sent before the context skipped its ads",
                 MarketplaceAdFilterForTests.asksTheFeedToSkipAds());
         assertFalse("a Marketplace ads query sent before the context was held back",
@@ -280,8 +286,15 @@ public class ColdStartHooksTest {
         assertFalse(ReelDownload.showsButton());
         assertFalse("a reel's More sheet built before the context got Copy caption", ReelCaptionForTests.addsTheRow());
         assertNull(ReelDeclutter.filterChips(Arrays.asList(new TypedFeedUnit("XFBFBShortsRemixAttribution"))));
-        assertFalse("a Reels tab audio line drawn before the context came off", ReelDeclutter.hideAudioLine());
+        assertFalse("a Reels tab audio line drawn before the context came off", ReelDeclutter.hideAudioLine(null));
         assertFalse("a Made with Edits line taken before the context came off", ReelDeclutter.hideEditsLabel());
+        assertNull("a reel's AI label taken before the context came off",
+                ReelDeclutter.filterAiLabel(Arrays.asList(new TypedFeedUnit("XFBFBShortsGenAITransparencyAttribution"))));
+        assertEquals("a reel caption's hashtags taken before the context came off", "Drive #a #b",
+                String.valueOf(ReelDeclutter.captionText("Drive #a #b")));
+        assertEquals("a reel caption's label taken before the context came off", "Drive #a #b",
+                String.valueOf(ReelDeclutter.captionLabel("Drive #a #b")));
+        assertFalse("a Made with Edits pill taken before the context came off", ReelDeclutter.hideEditsPill());
         assertFalse("a slow connection message posted before the context was held back",
                 ReelDeclutter.hideSlowConnectionMessage());
         assertFalse("an Up next lookup skipped before the context came off", ReelDeclutter.skipUpNextFetch());
@@ -316,16 +329,11 @@ public class ColdStartHooksTest {
         assertTrue("a Papaya job before the context was held back", AnalyticsUploads.papayaOn(true));
         assertEquals("a window's secure flag before the context was taken out", 0x2000, Screenshots.layoutFlags(0x2000));
         assertTrue("a tab before the context lost its slide", ScreenTransitionsForTests.slides());
-        assertFalse("the app icon benefit before the context was answered yes", AppIcons.unlocked(AppIcons.BENEFIT));
-        assertFalse("the picker's benefit set before the context was answered yes", AppIcons.entitled(false));
-        assertFalse("an app icon before the context was kept from the update reset",
-                AppIcons.keepsIcon(new ComponentName("com.facebook.katana", AppIcons.LAUNCHER)));
         android.widget.ImageView earlyLogo = new android.widget.ImageView(app);
         android.graphics.drawable.Drawable wordmark = new android.graphics.drawable.ColorDrawable(0xFF0866FF);
         earlyLogo.setImageDrawable(wordmark);
         HeaderText.dress(earlyLogo);
         assertSame("a header built before the context lost Facebook's wordmark", wordmark, earlyLogo.getDrawable());
-        assertFalse("header text before the context kept the app icon out", HeaderText.replacesLogo());
         assertFalse("a picture-in-picture check before the context said yes", PictureInPictureForTests.allowsWithTheFeature());
         assertFalse("the Reels viewer's gate before the context said yes", PictureInPictureForTests.surfaceAllows());
         assertFalse("the Watch viewer's flag before the context said yes", PictureInPictureForTests.immersiveAllows());
@@ -390,7 +398,14 @@ public class ColdStartHooksTest {
         assertFalse("a story's credit line drawn before the context lost its credits", StoryViewerCleanup.hideCredits());
         assertFalse("a story's suggested replies drawn before the context drew nothing",
                 StoryViewerCleanup.hideReplySuggestions());
+        assertFalse("a story's Follow button drawn before the context drew nothing", StoryViewerCleanup.hideFollow());
+        assertFalse("a story's reply bar drawn before the context drew nothing", StoryViewerCleanup.hideReplyBar());
+        assertTrue("a story page opened before the context skipped its Up next card", StoryViewerCleanup.showUpNext(true));
+        assertTrue("a Page's story built before the context got the time", StoryViewerCleanup.hideTime(true));
+        assertFalse("a Page's story header built before the context read its line", StoryViewerCleanup.showsTimeLine("10h"));
         assertFalse("a story played before the context got a progress bar", StoryProgressBarForTests.drawsABar());
+        assertFalse("a swipe between people before the context kept the pages flat",
+                StoryViewerCleanupForTests.flattensACubeTurn());
         assertTrue("a post header drawn before the context lost its story ring",
                 StoryRings.feedRing(1));
         assertFalse("a comment drawn before the context lost its story ring",
@@ -403,12 +418,15 @@ public class ColdStartHooksTest {
                 ProfilePictures.commentPicture("picture"));
         assertFalse(PlayerSourcesForTests.recordsAPlayer());
         assertFalse("a post menu built before the context got the video item", VideoMenuItemForTests.addsAnItem());
+        assertFalse("a viewer menu built before the context got the video row", VideoMenuItemForTests.addsTheViewerRow());
         assertFalse("a post menu built before the context got the photo item", PhotoMenuItemForTests.addsAnItem());
         assertFalse("a comment sheet built before the context got Save GIF", CommentGifForTests.addsARow());
         assertFalse("a comment sheet built before the context got Save photo", CommentPhotoForTests.addsARow());
         assertFalse("a comment sheet built before the context got Save video", CommentVideoForTests.addsARow());
         assertFalse(PlayerSourcesForTests.recordsAVideoPlayer());
         assertFalse("a screen resumed before the context read the clipboard", ClipboardLinkForTests.readsTheClipboard());
+        assertFalse("a file download before the context went to Downloads", FileDownloadsForTests.movesAFile());
+        assertFalse("a friends list read before the context was kept", FriendListForTests.keepsAList());
         assertFalse("a start before the context asked Facebook for a tab", StartTabRouteForTests.routes());
         assertFalse("a tab bar built before the context lost Home", MarketplaceOnlyForTests.hidesHome());
         assertFalse("a feed warm-up before the context was skipped", MarketplaceOnlyForTests.skipsFeedPrefetch());
@@ -435,8 +453,8 @@ public class ColdStartHooksTest {
                 CommentSheetOptions.skipReactionPicker());
         assertFalse("a comment drawn before the context had its reply thread open",
                 CommentSheetOptions.openReplyThreads(false));
-        assertFalse("a reply thread opened before the context paged on by itself",
-                CommentSheetOptions.loadWholeReplyThreads(false));
+        assertEquals("a reply thread's page loaded before the context without a tap",
+                0, new FakeReplyPager(1).layOut());
         assertFalse("an open thread drawn before the context got a Hide replies row",
                 CommentSheetOptions.drawsHideRepliesRow(true, false, null, null));
         assertTrue("a View more replies row drawn before the context took a tap anywhere",
@@ -447,6 +465,18 @@ public class ColdStartHooksTest {
                 CommentSheetOptions.holdsPostComments(CommentSheetOptions.INLINE_COMMENTS));
         assertFalse("a comment drawn before the context lost its dislike",
                 CommentSheetOptions.holdsCommentDislike());
+        assertTrue("comments opened before the context kept the keyboard closed",
+                CommentSheetOptions.keyboardOnFirstLoad(true));
+        assertFalse("comments opened from a post's text before the context stayed closed",
+                CommentSheetOptions.keepsCommentsClosed(5));
+        assertFalse("a comment box drawn before the context lost its avatar button",
+                CommentSheetOptions.holdsButton(CommentSheetOptions.AVATAR_BUTTON));
+        assertTrue("a comment drawer built before the context lost its stickers' page",
+                CommentSheetOptions.keepsStickerPage(1));
+        CommentSheetOptions.drawerOpensFrom(null);
+        FrameLayout stickerPage = new FrameLayout(app);
+        CommentSheetOptions.plainEmojiPage(stickerPage);
+        assertEquals("a stickers' page made before the context got the plain emoji", 0, stickerPage.getChildCount());
         assertFalse("a comment drawn before the context lost Reply",
                 CommentSheetOptions.holdsCommentReply(CommentSheetOptions.REPLY_PLUGIN));
         assertFalse("a comment drawn before the context lost its commenter's badge",
@@ -483,6 +513,8 @@ public class ColdStartHooksTest {
         assertFalse("a photo sent before the context went out as the original", OriginalChatMediaForTests.sendsAPhotoAsIs());
         assertFalse("a photo sent before the context was handed over", OriginalChatMediaForTests.sendsAPhotoAsyncAsIs());
         assertFalse("a video sent before the context skipped its re-encode", OriginalChatMediaForTests.passesAVideo());
+        assertFalse("the share target went in the share menu before the context", ShareToChatsForTests.putsItInTheShareMenu());
+        assertFalse("a chat drawn before the context got a background", ChatBackgroundForTests.paintsAChat());
         assertFalse("a Menu built before the context lost its Upgrades", MenuSectionsForTests.hidesUpgrades());
         assertFalse("a profile built before the context lost People you may know",
                 ProfileSuggestionsForTests.hidesTheCarousel());

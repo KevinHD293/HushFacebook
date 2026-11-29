@@ -38,10 +38,15 @@ import app.morphe.extension.shared.settings.PauseForTests;
 public class ReelCleanModeTest {
     @Rule public final SettingsContextRule settingsContext = new SettingsContextRule();
 
+    /** Facebook's Clean mode store, held here: ReelCleanMode keeps it weakly, and a GC lost a bare one. */
+    private final Object store = new Object();
+
     @Before
     public void start() {
         HookStatus.clear();
         ReelCleanMode.store = null;
+        ReelCleanMode.chosen = false;
+        ReelCleanMode.sidebarInBuild = Boolean.FALSE;
     }
 
     @After
@@ -50,7 +55,38 @@ public class ReelCleanModeTest {
         Settings.REEL_CLEAN_MODE.resetToDefault();
         Settings.REEL_CLEAN_BUTTON.resetToDefault();
         ReelCleanMode.store = null;
+        ReelCleanMode.chosen = false;
+        ReelCleanMode.sidebarInBuild = null;
         HookStatus.clear();
+    }
+
+    @Test
+    public void aReelTakenOutGoesBackThroughTheSidebarButtonWhenTheBuildHasIt() {
+        Settings.REEL_CLEAN_MODE.save(true);
+        ReelCleanMode.keepStore(store);
+        ReelCleanMode.sidebarInBuild = Boolean.TRUE;
+        assertFalse("the button's own switch doesn't start off", Settings.REEL_CLEAN_BUTTON.get());
+        assertTrue("Always use Clean mode left the sidebar without its way back", ReelCleanMode.cleanButton());
+
+        Object[] left = {Boolean.FALSE};
+        ReelCleanMode.markLeftClean(left);
+        assertSame("Facebook's button was kept over the sidebar's last buttons",
+                ReelCleanMode.LEFT_CLEAN, ReelCleanMode.cleanButtonState(left[0]));
+        assertTrue("the hand-over wasn't counted", statusLine().contains(ReelCleanMode.WAY_BACK_IN_SIDEBAR + " 1"));
+        assertSame("a clean reel's button changed", Boolean.TRUE, ReelCleanMode.cleanButtonState(Boolean.TRUE));
+
+        // A build without the sidebar's button, or without the store it goes through, keeps Facebook's.
+        ReelCleanMode.sidebarInBuild = Boolean.FALSE;
+        assertSame("a build without the sidebar button lost the way back",
+                Boolean.TRUE, ReelCleanMode.cleanButtonState(left[0]));
+        ReelCleanMode.sidebarInBuild = Boolean.TRUE;
+        ReelCleanMode.store = null;
+        assertSame("without a store the way back went", Boolean.TRUE, ReelCleanMode.cleanButtonState(left[0]));
+        assertFalse("without a store the sidebar got a button that does nothing", ReelCleanMode.cleanButton());
+
+        Settings.REEL_CLEAN_MODE.save(false);
+        ReelCleanMode.keepStore(store);
+        assertFalse("with both switches off the sidebar got the button", ReelCleanMode.cleanButton());
     }
 
     private static String statusLine() {
@@ -267,18 +303,18 @@ public class ReelCleanModeTest {
     @Test
     public void aTapOnTheSidebarButtonIsCountedOnlyWithAStore() {
         Settings.REEL_CLEAN_BUTTON.save(true);
-        ReelCleanMode.enterClean();
+        ReelCleanMode.enterClean(null);
         String line = statusLine();
         assertFalse("a tap with no store was counted: " + line, line != null && line.contains("Counted"));
 
         Object facebooks = new Object();
         ReelCleanMode.keepStore(facebooks);
-        ReelCleanMode.enterClean();
+        ReelCleanMode.enterClean(null);
         assertEquals(FamilyNames.REEL_DECLUTTER + ": invoked 2, 1 found, 0 missing. Counted: "
                 + ReelCleanMode.ENTERED_FROM_SIDEBAR + " 1", statusLine());
 
         Settings.REEL_CLEAN_BUTTON.save(false);
-        ReelCleanMode.enterClean();
+        ReelCleanMode.enterClean(null);
         assertTrue("a tap with the switch off was counted: " + statusLine(),
                 statusLine().endsWith(ReelCleanMode.ENTERED_FROM_SIDEBAR + " 1"));
     }
@@ -298,5 +334,30 @@ public class ReelCleanModeTest {
         ReelCleanMode.markLeftClean(left);
         assertSame("a reel taken out was marked without Always use Clean mode", Boolean.FALSE, left[0]);
         assertSame(Boolean.FALSE, ReelCleanMode.cleanButtonState(left[0]));
+    }
+
+    /**
+     * #606: the sidebar's button keeps the person's choice here rather than in Facebook's
+     * remembered choice, which left most of the reels after it black at 0:00. The reels that
+     * follow start clean the way Always use Clean mode starts them, until a reel leaves Clean mode
+     * or the button's switch goes off.
+     */
+    @Test
+    public void theSidebarButtonsChoiceStartsTheReelsThatFollowClean() {
+        Settings.REEL_CLEAN_BUTTON.save(true);
+        ReelCleanMode.keepStore(store);
+        assertFalse("a reel started clean before the button was tapped", ReelCleanMode.startClean(false));
+
+        ReelCleanMode.enterClean(null);
+        assertTrue("the next reel's overlay started with its buttons", ReelCleanMode.startClean(false));
+        assertSame("the boxed read wasn't turned into a yes", Boolean.TRUE, ReelCleanMode.startClean(Boolean.FALSE));
+
+        Object[] left = {Boolean.FALSE};
+        ReelCleanMode.markLeftClean(left);
+        assertFalse("a reel started clean after one left Clean mode", ReelCleanMode.startClean(false));
+
+        ReelCleanMode.enterClean(null);
+        Settings.REEL_CLEAN_BUTTON.save(false);
+        assertFalse("a reel started clean with the button's switch off", ReelCleanMode.startClean(false));
     }
 }

@@ -11,6 +11,7 @@ package app.morphe.extension.facebook.feed;
 
 import androidx.annotation.Nullable;
 
+import app.morphe.extension.facebook.download.PostDetails;
 import app.morphe.extension.facebook.settings.FamilyNames;
 import app.morphe.extension.facebook.settings.Settings;
 import app.morphe.extension.facebook.settings.SettingsStatus;
@@ -236,6 +237,23 @@ public final class FeedFilter {
      * a friend's, or why nothing was read. Never a name or an id.
      */
     static final String FRIENDS_ROUTE = "Only friends' posts";
+    /**
+     * The stories Hide posts older than read (#627), counted only while it's set, with what each
+     * one's creation time said as the kind: the age that hid it ({@link PostAge#reason}), or
+     * {@value #AGE_KEPT}, {@value #AGE_AHEAD}, {@value #AGE_NO_TIME}, {@value #AGE_AD} or
+     * {@value #AGE_NOT_A_POST}. Never a time or an id.
+     */
+    static final String AGE_ROUTE = "Post age";
+    /** What Hide posts older than counts a story posted within the age under. It stays. */
+    static final String AGE_KEPT = "new enough";
+    /** A story whose time is after the phone's clock: it counts as new and stays. */
+    static final String AGE_AHEAD = "posted after the phone's time";
+    /** A story with no creation time, or nothing that can be read for one. It stays. */
+    static final String AGE_NO_TIME = "no time";
+    /** An ad, left to the ad switches whatever its age. */
+    static final String AGE_AD = "ad";
+    /** A feed unit that isn't a post, such as a row of cards. It stays. */
+    static final String AGE_NOT_A_POST = "not a post";
     /**
      * The Stories tray adapters the feed asked for, each call counted with its adapter as the kind,
      * and a skipped one as a removal. The tray is never a feed edge: the feed's adapter list adds it
@@ -570,12 +588,14 @@ public final class FeedFilter {
                 reason = flagReason(GenAiLabel.SELF_LABEL, AI_LABEL_ROUTE, feedUnit, aiLabelAccessor);
             }
             if (reason == null) kind = HiddenTally.Kind.YOUR_FILTERS;
-            if (reason == null && wordsPatched && Settings.HIDE_POSTS_WITH_WORDS.get()) {
+            if (reason == null && wordsPatched && Settings.HIDE_POSTS_WITH_WORDS.get()
+                    && Settings.POST_WORDS_ON_FEED.get()) {
                 reason = wordsReason(feedUnit, messageAccessor, attachedAccessor, PostSources.ATTACHMENTS,
                         PostText.ACTION_LINKS);
             }
             if (reason == null && wordsPatched) {
-                reason = sourcesReason(feedUnit, PostSources.ACTORS, PostSources.ATTACHMENTS, attachedAccessor);
+                reason = sourcesReason(feedUnit, PostSources.ACTORS, PostSources.ATTACHMENTS, attachedAccessor,
+                        PostSources.GROUP);
             }
             if (reason == null && wordsPatched && withFriendsOnly(Settings.HIDE_PAGE_POSTS)) {
                 reason = pagesReason(feedUnit, PostSources.ACTORS, groupReaders);
@@ -583,6 +603,7 @@ public final class FeedFilter {
             if (reason == null && wordsPatched && Settings.ONLY_FRIENDS_POSTS.get()) {
                 reason = friendsReason(feedUnit, PostSources.ACTORS);
             }
+            if (reason == null && wordsPatched) reason = ageReason(categoryName, feedUnit);
             if (reason == null && wordsPatched && Settings.HIDE_OTHER_LANGUAGES.get()) {
                 reason = languageReason(feedUnit, messageAccessor, attachedAccessor, PostSources.ATTACHMENTS,
                         PostText.ACTION_LINKS);
@@ -806,14 +827,20 @@ public final class FeedFilter {
         }
     }
 
-    /**
-     * The people, Pages and sites rule: {@link #SOURCES_REASON} and the matching line's number when
-     * one of the post's authors or links, or those of the post it shares, is on the list, otherwise
-     * null. Nothing is read while the switch is off or the list is empty, and a post whose authors
-     * and links can't be read is kept. Each story it reads is counted on its route by outcome.
-     */
     static String sourcesReason(Object feedUnit, StoryFlag.Accessor actors, StoryFlag.Accessor attachments,
             StoryFlag.Accessor attached) {
+        return sourcesReason(feedUnit, actors, attachments, attached, PostSources.NO_GROUP);
+    }
+
+    /**
+     * The people, Pages and sites rule: {@link #SOURCES_REASON} and the matching line's number when
+     * one of the post's authors, the group it was posted in ([group], #550) or one of its links, or
+     * those of the post it shares, is on the list, otherwise null. Nothing is read while the switch
+     * is off or the list is empty, and a post whose authors and links can't be read is kept. Each
+     * story it reads is counted on its route by outcome.
+     */
+    static String sourcesReason(Object feedUnit, StoryFlag.Accessor actors, StoryFlag.Accessor attachments,
+            StoryFlag.Accessor attached, StoryFlag.Accessor group) {
         if (!Settings.HIDE_POSTS_FROM_SOURCES.get()) return null;
         FeedFilterCounters.sawList(SOURCES_ROUTE, 1);
         java.util.List<PostSources.Rule> rules = PostSources.cachedRules(Settings.HIDDEN_SOURCES.get());
@@ -821,7 +848,7 @@ public final class FeedFilter {
             FeedFilterCounters.sawKind(SOURCES_ROUTE, NO_SOURCES);
             return null;
         }
-        PostSources.Found found = PostSources.read(feedUnit, actors, attachments, attached);
+        PostSources.Found found = PostSources.read(feedUnit, actors, attachments, attached, group);
         if (found.outcome != PostSources.Outcome.READ) {
             FeedFilterCounters.sawKind(SOURCES_ROUTE, found.outcome.reason);
             return null;
@@ -848,6 +875,44 @@ public final class FeedFilter {
         FeedFilterCounters.sawKind(FRIENDS_ROUTE, kind);
         if (!PostSources.notAFriend(kind)) return null;
         FeedFilterCounters.removed(FRIENDS_ROUTE, 1, kind);
+        return kind;
+    }
+
+    /**
+     * Hide posts older than (#627): the age's {@link PostAge#reason}, such as {@code older than 1 day},
+     * when the story's own creation time is longer ago than the age picked, by the phone's clock,
+     * otherwise null. Nothing is read while it's Off. An ad stays whatever its age, since the ad
+     * switches decide those, and so does a feed unit that isn't a post, a story with no time, and
+     * one whose time is after the phone's, which counts as new. Each story it reads is counted on
+     * its route by what its time said, a shape and never the time.
+     */
+    static String ageReason(@Nullable String categoryName, Object feedUnit) {
+        PostAge age = Settings.HIDE_POSTS_OLDER_THAN.get();
+        if (age == PostAge.OFF) return null;
+        FeedFilterCounters.sawList(AGE_ROUTE, 1);
+        if (SPONSORED.equals(categoryName) || PROMOTION.equals(categoryName)
+                || MULTI_ADS_TYPE.equals(typeName(feedUnit))) {
+            FeedFilterCounters.sawKind(AGE_ROUTE, AGE_AD);
+            return null;
+        }
+        // Only a post goes by its age: a row of cards between posts is never hidden for one.
+        if (!LinkedPost.isPost(feedUnit)) {
+            FeedFilterCounters.sawKind(AGE_ROUTE, AGE_NOT_A_POST);
+            return null;
+        }
+        long posted = PostDetails.createdSecondsOf(feedUnit);
+        long now = System.currentTimeMillis();
+        String kind;
+        if (posted <= 0) {
+            kind = AGE_NO_TIME;
+        } else if (posted > now / 1000L) {
+            kind = AGE_AHEAD;
+        } else {
+            kind = age.hides(posted, now) ? age.reason : AGE_KEPT;
+        }
+        FeedFilterCounters.sawKind(AGE_ROUTE, kind);
+        if (!kind.equals(age.reason)) return null;
+        FeedFilterCounters.removed(AGE_ROUTE, 1, kind);
         return kind;
     }
 
@@ -988,7 +1053,7 @@ public final class FeedFilter {
      */
     static String typesReason(Object feedUnit, PostTypes.Readers readers, StoryFlag.Accessor attached) {
         PostTypes.Wanted wanted = new PostTypes.Wanted(Settings.HIDE_PHOTO_POSTS.get(), Settings.HIDE_VIDEO_POSTS.get(),
-                Settings.HIDE_LINK_POSTS.get(), Settings.HIDE_BACKGROUND_POSTS.get());
+                Settings.HIDE_LINK_POSTS.get() && Settings.LINK_POSTS_ON_FEED.get(), Settings.HIDE_BACKGROUND_POSTS.get());
         if (!wanted.any()) return null;
         FeedFilterCounters.sawList(PostTypes.ROUTE, 1);
         String kind = PostTypes.read(feedUnit, readers, attached, wanted);

@@ -9,7 +9,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLa
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.facebook.feed.aidetected.EXTENSION_CLASSES
@@ -25,6 +25,7 @@ import app.morphe.patches.facebook.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.addInstructionsAtControlFlowLabel
 import app.morphe.util.classDefForEachReferencing
+import app.morphe.util.executeBytecode
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -35,7 +36,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val DECLUTTER = "$EXTENSION_PACKAGE/reels/ReelDeclutter;"
 internal const val FILTER_CHIPS = "$DECLUTTER->filterChips(Ljava/lang/Object;)[Ljava/lang/Object;"
-internal const val HIDE_AUDIO_LINE = "$DECLUTTER->hideAudioLine()Z"
+internal const val HIDE_AUDIO_LINE = "$DECLUTTER->hideAudioLine(Ljava/lang/Object;)Z"
 internal const val HIDE_FOLLOW_BUTTON = "$DECLUTTER->hideFollowButton()Z"
 internal const val HIDE_FOLLOWING_BUTTON = "$DECLUTTER->hideFollowingButton()Z"
 internal const val SKIP_HOT_COMMENT = "$DECLUTTER->skipHotComment()Z"
@@ -93,8 +94,13 @@ private const val PATCH = "Clean up Reels"
  * ReelFullscreenPill.kt); a build where those buttons can't be found keeps them and only warns. A
  * thirtieth, also off, keeps the Add friend sheet from opening over a reel someone who isn't your
  * friend shared (#486, see SharedReelFriendSheet.kt); a build without that sheet's runnable keeps it
- * and only warns. With Debug
- * logging on, it also reports whether a reel that ends
+ * and only warns. A thirty-first, also off, takes the "AI content" label off reels made with AI by
+ * leaving it out of the reel's attributions (#574, see ReelAiLabel.kt). A thirty-second, also off,
+ * leaves a reel caption's runs of hashtags off where the caption's builder gets it (#594, see
+ * ReelHashtags.kt); a build where that builder can't be found keeps them and only warns. A
+ * thirty-third, also off, gives a reel posted in the feed a frame of its own shape instead of the
+ * wider one Facebook cuts it to (#581, see FeedReelShape.kt); a build where that frame's helper can't
+ * be found keeps Facebook's frame and only warns. With Debug logging on, it also reports whether a reel that ends
  * is on the player the Reels auto-advance controller holds (see ReelBinding.kt), with no switch.
  *
  * Every anchor is a kept name or literal (see ReelAnchors.kt), and every one of them is required: a
@@ -106,25 +112,42 @@ private const val PATCH = "Clean up Reels"
  * nobody has seen it on a signed-in Reels feed yet.
  */
 @Suppress("unused")
-val cleanUpReelsPatch = bytecodePatch(
+val cleanUpReelsPatch = patch(
     name = "Clean up Reels",
     description = "Hides clutter on reels, such as the Follow button, comment previews, Remix and Use template " +
-        "buttons and Threads cards between reels, so more of the video shows, and can play each reel once " +
-        "instead of over and over, keep its original audio instead of a Meta AI dub, drop the search suggestions under the caption, over the comments and at the top of a profile's reels, or hide the like, comment and share counts, the Like, Comment, Repost, Share, Save or speaker button, or the line naming the reel's sound. It can also keep the Reels tab to accounts you follow, open a video you tap in the feed on its own, with no reels after it, do the same for a reel you open from a link or a chat, keep the Add friend pop-up off a reel someone who isn't your friend sent you, play a feed video again right there when you tap Watch again instead of opening Reels, play a video you tap in Saved in the video player instead of Reels, go on to the next reel in Saved instead of a suggested one, keep reels playing without stopping to ask \"Are you still watching?\", fill a tall screen with a reel or a full-screen video instead of leaving black bars around it, with a pinch to see one reel whole, take the UP NEXT bar off the bottom of a video you open from the feed, hide the Fullscreen button under a wide video or the full-screen and picture-in-picture buttons on videos in the feed and search results, stop the \"This is taking a while\" message when a video is slow to load, and play whole reels in the feed's Reels row instead of the same second over and over, or keep the Comment button on reels with comments turned off so you can read them, and hide the one-tap Subscribe button some authors get instead of Follow, or Search and the button beside it at the top of a video you open and of the Reels tab, and show when a reel or video was posted. Its Burn-in guard can fade a reel's buttons, caption and bars when you leave them alone, so they don't burn into the screen. With Turn off HDR brightness patched too, it can show Reels in gray, video and all. Starts off. Turn on the parts you want in Hushfacebook settings > Reels and Watch.",
+        "buttons and Threads cards or Meta promos between reels, so more of the video shows, and can play each reel once " +
+        "instead of over and over, keep its original audio instead of a Meta AI dub, drop the search suggestions under the caption, over the comments and at the top of a profile's reels, or hide the like, comment and share counts, the Like, Comment, Repost, Share, Save or speaker button, the line naming the reel's sound, the \"AI content\" label or the hashtags in its caption. It can also keep the Reels tab to accounts you follow, open a video you tap in the feed on its own, with no reels after it, do the same for a reel you open from a link or a chat, keep the Add friend pop-up off a reel someone who isn't your friend sent you, play a feed video again right there when you tap Watch again instead of opening Reels, play a video you tap in Saved in the video player instead of Reels, go on to the next reel in Saved instead of a suggested one, keep reels playing without stopping to ask \"Are you still watching?\", fill a tall screen with a reel or a full-screen video instead of leaving black bars around it, with a pinch to see one reel whole, take the UP NEXT bar off the bottom of a video you open from the feed, hide the Fullscreen button under a wide video or the full-screen and picture-in-picture buttons on videos in the feed and search results, stop the \"This is taking a while\" message when a video is slow to load, and play whole reels in the feed's Reels row instead of the same second over and over, or show reels in the feed at their own shape instead of cut down to a wider frame, or keep the Comment button on reels with comments turned off so you can read them, put Like, Comment, Share and Save back beside long videos, and hide the one-tap Subscribe button some authors get instead of Follow, or Search and the button beside it at the top of a video you open and of the Reels tab, and show when a reel or video was posted, or take \"New for you\" off the line under a reel's author. Its Burn-in guard can fade a reel's buttons, caption and bars when you leave them alone, so they don't burn into the screen. With Turn off HDR brightness patched too, it can show Reels in gray, video and all. Starts off. Turn on the parts you want in Hushfacebook settings > Reels and Watch.",
 ) {
     category("Reels")
     dependsOn(settingsPatch)
     dependsOn(facebookExtensionPatch, reelLoopPatch, reelBindingPatch, feedVideoOpeningPatch, reelMidCardsPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         filterChips()
+        // #314: the chip row under a feed video keeps a list of its own (see FeedChipRow.kt).
+        filterFeedChipRow()
         // #314: and "Made with Edits" under the caption, which isn't one of the chips.
         hideEditsLabel()
+        // #574: the "AI content" label, drawn from the reel's attributions wherever Facebook reads them.
+        hideAiLabel()
+        // #594: the runs of hashtags in a reel's caption, left off where the caption's builder gets it.
+        try {
+            hideCaptionHashtags()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so Hide hashtags in reel captions leaves them in.")
+        }
+        // #296: the post date under a reel's author, behind a server switch. Its story type is the
+        // one the audio line's hide reads its reel by (#490).
+        val storyType = showReelPostDate()
         // #200: the Reels tab draws the audio line in a row of its own, past the chip list. Looked up
         // once: the hide's early return makes the row stop reading as one, and #357 dates it below.
         val audioLine = reelsTabAudioLine()
-        audioLine.returnNullWhen(HIDE_AUDIO_LINE)
+        val audioStory = storyField(audioLine, storyType)
+        if (audioStory == null) {
+            patchLog.warning("$PATCH: the audio line keeps its reel's story in no one field, so its hide follows the switches alone.")
+        }
+        audioLine.returnNullWhenStory(HIDE_AUDIO_LINE, audioStory)
         hideFollowButtons()
         skipFooterQueries()
         // #85, #441: the Threads card and the post carousels between reels go through reelMidCardsPatch's hook.
@@ -147,17 +170,51 @@ val cleanUpReelsPatch = bytecodePatch(
         hideReelSaveButton()
         // #299: the Comment button on a reel whose comments are turned off.
         showReelCommentButton()
-        // #296: the post date under a reel's author, behind a server switch.
-        val storyType = showReelPostDate()
-        // #357: and in front of the song line, which takes that spot on most reels in the Reels tab.
+        // #357: the date goes in front of the song line, which takes that spot on most reels in the Reels tab.
         dateReelsTabAudioLine(audioLine, storyType)
+        // #503: and that song line holds still, so its scroll doesn't carry the date out of sight.
+        try {
+            stillAudioLine(audioLine)
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so a dated song line still scrolls the date out of sight.")
+        }
+        // #490: the footer's story, so the hooks below know where this reel's date shows.
+        try {
+            keepFooterStory(storyType)
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so a reel with no caption loses its date beside New for you while the date goes after captions.")
+        }
         // #496: and where a recommendation reason would push the date and every label off that line.
         keepPostDateBesideReason()
+        // #503: and the line under the author holds on the date instead of flipping to a location or New for you.
+        try {
+            holdFooterOnDate()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so the line under a reel's author still flips from the date to its other labels.")
+        }
+        // #503: and Facebook's own date after the caption stays out while that one shows.
+        try {
+            dropCaptionDate()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so accounts in Facebook's caption date test still see the date after the caption too.")
+        }
         // #496: and in front of a silent reel's "Reel has no sound", which takes the song line's place.
         try {
             dateSoundLabels(storyType)
         } catch (exception: PatchException) {
             patchLog.warning("${exception.message}, so a reel without sound shows no date beside its sound label.")
+        }
+        // #520: and after the poster's name on a group's video, whose author row has no date line.
+        try {
+            dateGroupPoster(storyType)
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so a group's video shows no date beside its poster.")
+        }
+        // #520: "New for you" and the reason Facebook picked a reel, slotted in at the top of that line.
+        try {
+            slotNewForYou()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so Hide New for you on reels leaves that label where Facebook puts it.")
         }
         // #291: the Subscribe pill beside a video's author, in the viewer's row and wherever the shared builder's lands.
         hideSubscribePill()
@@ -216,6 +273,13 @@ val cleanUpReelsPatch = bytecodePatch(
         } catch (exception: PatchException) {
             patchLog.warning("${exception.message}, so Skip \"Are you still watching?\" leaves Facebook's prompt as it is.")
         }
+        // #525: a long video's side column, which Facebook presets to the three dots alone, built
+        // from its usual list with Like, Comment, Share and Save.
+        try {
+            showLongVideoButtons()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so Side buttons on long videos leaves long videos as Facebook draws them.")
+        }
         // #404: the card a press lands on, for a reel that opens from Saved and goes on to the next one.
         try {
             observeSavedTouches()
@@ -233,6 +297,12 @@ val cleanUpReelsPatch = bytecodePatch(
             pinchReels()
         } catch (exception: PatchException) {
             patchLog.warning("${exception.message}, so a pinch on a reel leaves it as Fill the screen with reels has it.")
+        }
+        // #581: the feed reel's frame helper, asked for the reel's own shape instead of Facebook's wider one.
+        try {
+            uncropFeedReels()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so Show feed reels uncropped leaves feed reels as Facebook frames them.")
         }
         enableStatus("reelDeclutter")
     }
@@ -270,9 +340,12 @@ internal fun BytecodePatchContext.reelsTabAudioLine(): MutableMethod {
     return mutableClassDefBy(owner).methods.first { it.sameSignatureAs(row) }
 }
 
-/** Asks [hook] first thing and answers null when it says so. v0 is free there, as in [answerWhen]. */
-internal fun MutableMethod.returnNullWhen(hook: String) {
-    requireLocals(PATCH, 1)
+/**
+ * Asks [hook] first thing and answers null when it says so. v0 is free there, as in [answerWhen].
+ * [patch] names the patch in the refusal when the method has no local to use.
+ */
+internal fun MutableMethod.returnNullWhen(hook: String, patch: String = PATCH) {
+    requireLocals(patch, 1)
     addInstructionsWithLabels(
         0,
         """
@@ -287,13 +360,41 @@ internal fun MutableMethod.returnNullWhen(hook: String) {
 }
 
 /**
- * Sends the list at every `return-object` through the extension's chip filter. A null answer keeps
+ * [returnNullWhen] for a [hook] handed the reel's story, read from [field] of the method's own object
+ * first thing, or null where there's no such field (#490). v0 is free there, and the object comes
+ * down to it from p0, which nothing has written yet.
+ */
+internal fun MutableMethod.returnNullWhenStory(hook: String, field: FieldReference?, patch: String = PATCH) {
+    requireLocals(patch, 1)
+    if (AccessFlags.STATIC.isSet(accessFlags)) throw PatchException("$patch: $definingClass->$name has no object of its own")
+    val story = if (field == null) {
+        "const/4 v0, 0x0"
+    } else {
+        "move-object/from16 v0, v${localRegisterCount()}\niget-object v0, v0, $field"
+    }
+    addInstructionsWithLabels(
+        0,
+        """
+            $story
+            invoke-static { v0 }, $hook
+            move-result v0
+            if-eqz v0, :facebooks_row
+            const/4 v0, 0x0
+            return-object v0
+        """,
+        ExternalLabel("facebooks_row", getInstruction(0)),
+    )
+}
+
+/**
+ * Sends the list at every `return-object` through [hook], the extension's chip filter unless another
+ * list filter of the same shape is named (#574 hands a reel's attributions to its AI label filter). A null answer keeps
  * Facebook's list, and an array is rebuilt into an ImmutableList with Facebook's own copyOf. Each
  * hook goes in at the return's own control-flow label, so a branch that jumped to the return runs
  * it too. At a return nothing else is live, so one local other than the returned one holds the
  * answer. The branch lands on a nop of the hook's own, right before the return.
  */
-internal fun MutableMethod.filterChipsBeforeEveryReturn() {
+internal fun MutableMethod.filterChipsBeforeEveryReturn(hook: String = FILTER_CHIPS) {
     val implementation = implementation ?: throw PatchException("$PATCH: $definingClass->$name has no body")
     val returns = implementation.instructions.withIndex()
         .filter { it.value.opcode == Opcode.RETURN_OBJECT }
@@ -307,7 +408,7 @@ internal fun MutableMethod.filterChipsBeforeEveryReturn() {
         addInstructionsAtControlFlowLabel(
             index,
             """
-                invoke-static/range { v$list .. v$list }, $FILTER_CHIPS
+                invoke-static/range { v$list .. v$list }, $hook
                 move-result-object v$answer
                 if-eqz v$answer, :facebooks_chips
                 invoke-static/range { v$answer .. v$answer }, $COPY_OF
@@ -402,15 +503,18 @@ internal fun MutableMethod.returnTrueObjectForKeyWhen(keyField: FieldReference, 
 /** Asks [hook] first thing and answers true when it says so. */
 internal fun MutableMethod.returnTrueWhen(hook: String) = answerWhen(hook, true)
 
-/** Asks [hook] first thing and answers false when it says so. */
-internal fun MutableMethod.returnFalseWhen(hook: String) = answerWhen(hook, false)
+/**
+ * Asks [hook] first thing and answers false when it says so. [patch] names the patch in the refusal
+ * when the method has no local to use.
+ */
+internal fun MutableMethod.returnFalseWhen(hook: String, patch: String = PATCH) = answerWhen(hook, false, patch)
 
 /**
  * Asks [hook] first thing and answers [answer] when it says so. At the first instruction no local
  * holds anything yet, so v0 is free, and `const/4` and `return` both reach it.
  */
-private fun MutableMethod.answerWhen(hook: String, answer: Boolean) {
-    requireLocals(PATCH, 1)
+private fun MutableMethod.answerWhen(hook: String, answer: Boolean, patch: String = PATCH) {
+    requireLocals(patch, 1)
     addInstructionsWithLabels(
         0,
         """
@@ -441,11 +545,15 @@ private fun BytecodePatchContext.skipFooterQueries() {
     )
     // Found by their kept names, which reads no code, and changed once the walk is done.
     val hotComments = mutableListOf<Pair<ClassDef, Method>>()
-    val captionComments = mutableListOf<Pair<ClassDef, Method>>()
+    val captionRows = mutableListOf<ClassDef>()
     classDefForEach { classDef ->
         if (classDef.type.startsWith(EXTENSION_CLASSES)) return@classDefForEach
         namedRunnable(classDef, HOT_COMMENT_RUNNABLE)?.let { hotComments += classDef to it }
-        captionCommentRunnable(classDef)?.let { captionComments += classDef to it }
+        if (namedRunnable(classDef, CAPTION_ROW_RUNNABLE) != null) captionRows += classDef
+    }
+    // Read after the walk, since 588's asks a string table for its query's name.
+    val captionComments = captionRows.mapNotNull { owner ->
+        captionCommentRunnable(owner) { call -> classDefByOrNull(call.definingClass)?.let { resolveStatic(it, call) } }?.let { owner to it }
     }
     if (hotComments.isEmpty()) throw PatchException("$PATCH: expected a Runnable named $HOT_COMMENT_RUNNABLE and a number, found none")
     val caption = captionComments.singleOrNull() ?: throw PatchException(
