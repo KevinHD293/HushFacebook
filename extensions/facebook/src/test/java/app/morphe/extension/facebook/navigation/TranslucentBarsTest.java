@@ -794,8 +794,8 @@ public class TranslucentBarsTest {
         TranslucentBarsForTests screen = new TranslucentBarsForTests();
         int[] origin = new int[2];
         screen.page.getLocationInWindow(origin);
-        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, 47f);
-        frost.update(new Rect(0, 1440, 720, 1600), 0.5f, 1, 0f);
+        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, screen.page, 47f, false);
+        frost.update(new Rect(0, 1440, 720, 1600), 0.5f, 1, 0f, 160);
         assertEquals("the fade is on the clipping node", 0.5f, frost.node.getAlpha(), 0f);
         assertEquals(1440 - origin[1], frost.node.getTop());
         assertEquals(1600 - origin[1], frost.node.getBottom());
@@ -809,9 +809,9 @@ public class TranslucentBarsTest {
         assertFalse("a square bar's frost is its box", frost.node.getClipToOutline());
 
         // #344: a rounded tab bar's frost gets the pill's round ends, and loses them with the pill.
-        frost.update(new Rect(36, 1429, 684, 1530), 1f, 2, 50.5f);
+        frost.update(new Rect(36, 1429, 684, 1530), 1f, 2, 50.5f, 160);
         assertTrue(frost.node.getClipToOutline());
-        frost.update(new Rect(0, 1440, 720, 1600), 1f, 3, 0f);
+        frost.update(new Rect(0, 1440, 720, 1600), 1f, 3, 0f, 160);
         assertFalse(frost.node.getClipToOutline());
         frost.remove();
     }
@@ -841,8 +841,8 @@ public class TranslucentBarsTest {
         int[] origin = new int[2];
         screen.page.getLocationInWindow(origin);
         screen.page.scrollTo(720, 0);
-        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, 47f);
-        frost.update(new Rect(0, 1440, 720, 1600), 1f, 1, 0f);
+        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, screen.page, 47f, false);
+        frost.update(new Rect(0, 1440, 720, 1600), 1f, 1, 0f, 160);
         Tracking canvas = new Tracking();
         canvas.hardware = true;
         // The host's own drawing: its overlay comes after the scroll is applied.
@@ -1083,8 +1083,8 @@ public class TranslucentBarsTest {
         // into another's copy would be blurred twice.
         TranslucentBarsForTests screen = new TranslucentBarsForTests();
         View strip = screen.strip(75, TranslucentBarsForTests.TOP_COLOUR);
-        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, 47f);
-        frost.update(new Rect(0, 75, 720, 163), 1f, 1, 0f);
+        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, screen.page, 47f, false);
+        frost.update(new Rect(0, 75, 720, 163), 1f, 1, 0f, 88);
         TranslucentBars.StripFrost stripFrost = new TranslucentBars.StripFrost(strip, screen.page, 47f);
         stripFrost.update(0x80242526, 1);
         Tracking canvas = new Tracking();
@@ -1328,13 +1328,13 @@ public class TranslucentBarsTest {
     @Config(sdk = 34)
     public void aNewBlurStrengthReachesAFrostAlreadyDrawn() {
         TranslucentBarsForTests screen = new TranslucentBarsForTests();
-        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, 36f);
+        TranslucentBars.Frost frost = new TranslucentBars.Frost(screen.page, screen.page, 36f, false);
         assertEquals(36f, frost.radius, 0f);
         frost.radius(0f);
         assertEquals("a sharp feed behind the bar", 0f, frost.radius, 0f);
         frost.radius(72f);
         assertEquals(72f, frost.radius, 0f);
-        frost.update(new Rect(0, 1440, 720, 1600), 1f, 1, 0f);
+        frost.update(new Rect(0, 1440, 720, 1600), 1f, 1, 0f, 160);
         assertEquals("the box is the same at any blur", 160, frost.node.getHeight());
         frost.remove();
     }
