@@ -11,6 +11,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.net.Uri;
+
 import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
@@ -25,6 +27,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
+import app.morphe.extension.facebook.download.MenuTopForTests;
 import app.morphe.extension.facebook.media.PostMenuSpeed;
 import app.morphe.extension.facebook.media.ReelSpeedForTests;
 import app.morphe.extension.facebook.settings.FamilyNames;
@@ -42,7 +45,8 @@ import app.morphe.extension.shared.settings.PauseForTests;
  * Post menu items and the first page's Playback speed: the sheet's holder loses the rows of every
  * picked kind, in its lists and its rows of their own, the kinds a menu shows are written down, and
  * Keep the reel speed's row moves from More options to the end of the first page when its switch is
- * on. Off, paused, with nothing picked or with a holder of another shape, the sheet stays Facebook's.
+ * on, with Download first's rows above it (#603). Off, paused, with nothing picked or with a holder
+ * of another shape, the sheet stays Facebook's.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -108,6 +112,8 @@ public class PostMenuItemsTest {
     private final Row cast = new Row("Cast", Kind.CAST);
     private final Row why = new Row("Why am I seeing this post?", Kind.WAIST);
     private final Row speed = new Row("Playback speed", null);
+    private final Row download = new Row("Download to phone", null);
+    private final Row openElsewhere = new Row("Open in another app", null);
 
     private Sheet sheet() {
         Sheet sheet = new Sheet();
@@ -119,8 +125,15 @@ public class PostMenuItemsTest {
         return sheet;
     }
 
+    /** A video post's sheet with Download first on: its rows have no kind, so they lead More options. */
+    private Sheet downloadSheet() {
+        Sheet sheet = sheet();
+        sheet.A07.addAll(0, Arrays.asList(download, openElsewhere));
+        return sheet;
+    }
+
     private static void arrange(Object holder) {
-        PostMenuItems.arrange(holder, META, "A01", "A08");
+        PostMenuItems.arrange(holder, META, "A01", "A08", "A05");
     }
 
     @After
@@ -131,8 +144,10 @@ public class PostMenuItemsTest {
         Settings.SEEN_POST_MENU_ITEMS.resetToDefault();
         Settings.POST_MENU_SPEED.resetToDefault();
         Settings.POST_MENU_SPEED_ON_TOP.resetToDefault();
+        Settings.POST_MENU_DOWNLOAD_FIRST.resetToDefault();
         PostMenuItems.forgetForTests();
         ReelSpeedForTests.forgetPostMenuRows();
+        MenuTopForTests.forget();
         HookStatus.clear();
         FeedFilterCounters.clear();
     }
@@ -178,6 +193,39 @@ public class PostMenuItemsTest {
         assertTrue(line, line.contains(PostMenuItems.HIDDEN + " 4"));
     }
 
+    /**
+     * #475: the feed's sheet draws Interested and Not interested as one card, and only when both are
+     * there, so with one of them picked the other moves on top of the first page and stays.
+     */
+    @Test
+    public void oneOfInterestedAndNotInterestedPickedTheOtherStaysOnTopOfTheFirstPage() {
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        PostMenuItems.hide(Collections.singletonList("SEE_MORE"));
+        Sheet sheet = sheet();
+        arrange(sheet);
+        assertNull("Interested went", sheet.A01);
+        assertNull("Not interested left the card it can't have alone", sheet.A00);
+        assertEquals(Arrays.asList(notInterested, save, report), sheet.A08);
+        assertSame("Manage your Feed stays", manage, sheet.A02);
+        String line = statusLine(FamilyNames.POST_MENU_ITEMS);
+        assertNotNull(String.join("\n", HookStatus.report()), line);
+        assertTrue(line, line.contains(PostMenuItems.HIDDEN + " 1"));
+
+        PostMenuItems.hide(Collections.singletonList("SEE_LESS"));
+        sheet = sheet();
+        arrange(sheet);
+        assertNull(sheet.A00);
+        assertNull(sheet.A01);
+        assertEquals(Arrays.asList(interested, save, report), sheet.A08);
+
+        // Facebook handed the card only one of them, so it draws neither: nothing moves.
+        sheet = sheet();
+        sheet.A00 = null;
+        arrange(sheet);
+        assertSame(interested, sheet.A01);
+        assertEquals(Arrays.asList(save, report), sheet.A08);
+    }
+
     @Test
     public void outOfTheBuildOrPausedTheSheetIsFacebooks() {
         PostMenuItems.hide(Arrays.asList("SEE_MORE", "CAST"));
@@ -204,14 +252,14 @@ public class PostMenuItemsTest {
         PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
         PostMenuItems.hide(Collections.singletonList("CAST"));
         Sheet sheet = sheet();
-        PostMenuItems.arrange(null, META, "A01", "A08");
-        PostMenuItems.arrange(sheet, null, "A01", "A08");
-        PostMenuItems.arrange(sheet, META, null, "A08");
-        PostMenuItems.arrange(sheet, META, "A01", null);
+        PostMenuItems.arrange(null, META, "A01", "A08", "A05");
+        PostMenuItems.arrange(sheet, null, "A01", "A08", "A05");
+        PostMenuItems.arrange(sheet, META, null, "A08", "A05");
+        PostMenuItems.arrange(sheet, META, "A01", null, "A05");
         assertEquals(3, sheet.A07.size());
 
-        PostMenuItems.arrange(sheet, "app.morphe.NoSuchMeta", "A01", "A08");
-        PostMenuItems.arrange(sheet, META, "A09", "A08");
+        PostMenuItems.arrange(sheet, "app.morphe.NoSuchMeta", "A01", "A08", "A05");
+        PostMenuItems.arrange(sheet, META, "A09", "A08", "A05");
         assertEquals(3, sheet.A07.size());
         assertFalse(HookStatus.missing(FamilyNames.POST_MENU_ITEMS).isEmpty());
 
@@ -268,6 +316,63 @@ public class PostMenuItemsTest {
         PauseForTests.resume();
         arrange(sheet);
         assertEquals("the control: running, it moves", Arrays.asList(cast, why), sheet.A07);
+    }
+
+    /** #603: Download first's rows leave More options for the first page, right above Playback speed. */
+    @Test
+    public void downloadFirstMovesItsRowsOutOfMoreOptionsAbovePlaybackSpeed() {
+        Settings.POST_MENU_SPEED.save(true);
+        PostMenuSpeed.remember(speed);
+        Settings.POST_MENU_DOWNLOAD_FIRST.save(true);
+        MenuTopForTests.putOnTop(download);
+        MenuTopForTests.putOnTop(openElsewhere);
+        Sheet sheet = downloadSheet();
+        arrange(sheet);
+        assertEquals(Arrays.asList(save, report, download, openElsewhere, speed), sheet.A08);
+        assertEquals(Arrays.asList(cast, why), sheet.A07);
+        String line = statusLine(FamilyNames.VIDEO_DOWNLOAD);
+        assertNotNull(String.join("\n", HookStatus.report()), line);
+        assertTrue(line, line.contains(PostMenuItems.DOWNLOAD_MOVED + " 2"));
+
+        arrange(sheet);
+        assertEquals("a second pass moved them again", Arrays.asList(save, report, download, openElsewhere, speed),
+                sheet.A08);
+    }
+
+    @Test
+    public void withoutPlaybackSpeedOnTheFirstPageDownloadGoesAtItsEnd() {
+        Settings.POST_MENU_DOWNLOAD_FIRST.save(true);
+        MenuTopForTests.putOnTop(download);
+        Sheet sheet = downloadSheet();
+        arrange(sheet);
+        assertEquals(Arrays.asList(save, report, download), sheet.A08);
+        assertEquals("a row Download first didn't put on top stays", Arrays.asList(openElsewhere, cast, why, speed),
+                sheet.A07);
+    }
+
+    @Test
+    public void offPausedOrForAnotherRowDownloadStaysUnderMoreOptions() {
+        MenuTopForTests.putOnTop(download);
+        assertFalse("the switch starts off", Settings.POST_MENU_DOWNLOAD_FIRST.get());
+        Sheet sheet = downloadSheet();
+        arrange(sheet);
+        assertEquals(Arrays.asList(download, openElsewhere, cast, why, speed), sheet.A07);
+
+        Settings.POST_MENU_DOWNLOAD_FIRST.save(true);
+        MenuTopForTests.forget();
+        MenuTopForTests.putOnTop(new Row("Download to phone", null));
+        arrange(sheet);
+        assertEquals("a row with the same title isn't the one added",
+                Arrays.asList(download, openElsewhere, cast, why, speed), sheet.A07);
+
+        MenuTopForTests.putOnTop(download);
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        arrange(sheet);
+        assertEquals(Arrays.asList(download, openElsewhere, cast, why, speed), sheet.A07);
+        PauseForTests.resume();
+        arrange(sheet);
+        assertEquals("the control: running, it moves", Arrays.asList(save, report, download), sheet.A08);
+        assertEquals(Arrays.asList(openElsewhere, cast, why, speed), sheet.A07);
     }
 
     @Test
@@ -356,11 +461,94 @@ public class PostMenuItemsTest {
         assertEquals("Interested", PostMenuItems.label("SEE_MORE"));
         assertEquals("Not interested", PostMenuItems.label("SEE_LESS"));
         assertEquals("Why am I seeing this post?", PostMenuItems.label("WAIST"));
-        assertEquals("Manage your Feed", PostMenuItems.label("TUNE_YOUR_ALGORITHM"));
+        assertEquals("Manage your Feed / Your algorithm", PostMenuItems.label("TUNE_YOUR_ALGORITHM"));
         assertEquals("Add to Favorites", PostMenuItems.label("FAVORITE"));
         assertEquals("Ask meta ai", PostMenuItems.label("ASK_META_AI"));
         assertEquals("Clear mode", PostMenuItems.label("CLEAR_MODE"));
         assertEquals("Scroll to next reel automatically", PostMenuItems.label("AUTO_ADVANCE"));
+        // A reel's More sheet shows these rows by other words than their ids (588, #475).
+        assertEquals("Quality settings", PostMenuItems.label(PostMenuItems.reelKind(PostMenuItems.NO_ID, "HD")));
+        assertEquals("Request community note", PostMenuItems.label(PostMenuItems.reelKind("fds_control_type_other")));
+        assertEquals("Something went wrong", PostMenuItems.label(PostMenuItems.reelKind("fds_control_type_bug")));
+        // #475: a kind that kept an fb_control_type_ wrapping reads without it, and Skip silent parts by its title.
+        assertEquals("View edit privacy", PostMenuItems.label(PostMenuItems.reelKind("fb_control_type_view_edit_privacy")));
+        assertEquals("Skip silent parts", PostMenuItems.label(PostMenuItems.reelKind("hushfacebook_skip_silence")));
+    }
+
+    /**
+     * A reel's More sheet draws Interested and Not interested in a header of their own: both picked,
+     * its render draws nothing, and one picked leaves the other of its two rows.
+     */
+    @Test
+    public void theReelSheetHeaderLosesThePickedPreferenceRows() {
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        List<String> pair = Arrays.asList("interested row", "not interested row");
+        assertFalse("nothing picked draws the header", PostMenuItems.reelPreferencesHidden());
+        assertSame(pair, PostMenuItems.reelPreferenceRows(pair));
+
+        PostMenuItems.hide(Collections.singletonList("SEE_MORE"));
+        assertFalse(PostMenuItems.reelPreferencesHidden());
+        assertEquals(Collections.singletonList("not interested row"), PostMenuItems.reelPreferenceRows(pair));
+        PostMenuItems.hide(Collections.singletonList("SEE_LESS"));
+        assertEquals(Collections.singletonList("interested row"), PostMenuItems.reelPreferenceRows(pair));
+
+        PostMenuItems.hide(Arrays.asList("SEE_MORE", "SEE_LESS"));
+        assertTrue("both picked draws nothing", PostMenuItems.reelPreferencesHidden());
+        assertSame("the render already drew nothing", pair, PostMenuItems.reelPreferenceRows(pair));
+        assertTrue(statusLine(FamilyNames.POST_MENU_ITEMS), statusLine(FamilyNames.POST_MENU_ITEMS).contains(PostMenuItems.REEL_HIDDEN));
+
+        List<String> three = Arrays.asList("a", "b", "c");
+        PostMenuItems.hide(Collections.singletonList("SEE_MORE"));
+        assertSame("another shape is left alone", three, PostMenuItems.reelPreferenceRows(three));
+        assertNull(PostMenuItems.reelPreferenceRows(null));
+    }
+
+    /**
+     * Some reel More sheets build their top card (Interested, Not interested, Your algorithm) row by
+     * row with the same builder as the sections: a picked kind gets no row, the rest and our own do.
+     */
+    @Test
+    public void aPickedKindGetsNoRowFromTheReelRowBuilder() {
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        ReelModel interested = new ReelModel("fds_control_type_preference_signal_positive");
+        ReelModel notInterested = new ReelModel("fds_control_type_preference_signal_negative");
+        ReelModel algorithm = new ReelModel("fds_control_type_tune_your_algorithm");
+        assertFalse("nothing picked builds every row", PostMenuItems.reelRowHidden(interested, REEL_MODEL, "A04"));
+
+        PostMenuItems.hide(Arrays.asList("SEE_MORE", "TUNE_YOUR_ALGORITHM"));
+        assertTrue(PostMenuItems.reelRowHidden(interested, REEL_MODEL, "A04"));
+        assertTrue("Your algorithm is Manage your Feed's kind", PostMenuItems.reelRowHidden(algorithm, REEL_MODEL, "A04"));
+        assertFalse(PostMenuItems.reelRowHidden(notInterested, REEL_MODEL, "A04"));
+        assertFalse("our own rows have switches of their own",
+                PostMenuItems.reelRowHidden(new ReelModel("hushfacebook_download_reel"), REEL_MODEL, "A04"));
+        assertFalse(PostMenuItems.reelRowHidden(null, REEL_MODEL, "A04"));
+        assertFalse("a model it can't load builds its row", PostMenuItems.reelRowHidden(interested, "X.Missing", "A04"));
+        assertTrue(statusLine(FamilyNames.POST_MENU_ITEMS), statusLine(FamilyNames.POST_MENU_ITEMS).contains(PostMenuItems.REEL_HIDDEN));
+
+        PatchFamilyForTests.carry();
+        assertFalse("out of the build Facebook builds it", PostMenuItems.reelRowHidden(interested, REEL_MODEL, "A04"));
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertFalse("paused Facebook builds it", PostMenuItems.reelRowHidden(interested, REEL_MODEL, "A04"));
+        PauseForTests.resume();
+        assertTrue("the control: running, it goes", PostMenuItems.reelRowHidden(interested, REEL_MODEL, "A04"));
+    }
+
+    @Test
+    public void outOfTheBuildOrPausedTheReelSheetHeaderIsFacebooks() {
+        List<String> pair = Arrays.asList("interested row", "not interested row");
+        PostMenuItems.hide(Arrays.asList("SEE_MORE", "SEE_LESS"));
+        PatchFamilyForTests.carry();
+        assertFalse(PostMenuItems.reelPreferencesHidden());
+        PostMenuItems.hide(Collections.singletonList("SEE_MORE"));
+        assertSame(pair, PostMenuItems.reelPreferenceRows(pair));
+
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertSame(pair, PostMenuItems.reelPreferenceRows(pair));
+        PauseForTests.resume();
+        assertEquals("the control: running, Interested goes",
+                Collections.singletonList("not interested row"), PostMenuItems.reelPreferenceRows(pair));
     }
 
     /** Stands in for 587's LX/0Hyj, a reel sheet row's model, whose A04 answers the row's id. */
@@ -400,7 +588,149 @@ public class PostMenuItemsTest {
         }
     }
 
+    /** Stands in for 588's LX/01Yk, Facebook's icon enum, which keeps its names. */
+    enum Icon { HD, RUNNING, NUCLEUS_HIDE, ARROWS_SQUARE_ADD }
+
+    /** Stands in for 588's LX/0b3x, a row's icon: an image address and an icon. */
+    static final class IconBox {
+        final Uri A00 = null;
+        final Icon A01;
+        final Boolean A02 = null;
+
+        IconBox(Icon icon) {
+            A01 = icon;
+        }
+    }
+
+    /** Stands in for 588's LX/0Zsz made without an id: it answers NO_ID, and holds its icon in A01. */
+    static final class NoIdRow extends ReelModel {
+        private final String title;
+        final IconBox A01;
+
+        NoIdRow(String title, IconBox icon) {
+            super(PostMenuItems.NO_ID);
+            this.title = title;
+            A01 = icon;
+        }
+
+        @Override
+        public String toString() {
+            return title;
+        }
+    }
+
+    /**
+     * Stands in for 588's LX/0Zsh made with a null id: it answers fds_control_type_other, as Request
+     * community note does, and holds its icon in A01.
+     */
+    static final class OtherRow extends ReelModel {
+        private final String title;
+        final IconBox A01;
+
+        OtherRow(String title, IconBox icon) {
+            super(PostMenuItems.OTHER_ROW);
+            this.title = title;
+            A01 = icon;
+        }
+
+        @Override
+        public String toString() {
+            return title;
+        }
+    }
+
     private static final String REEL_MODEL = ReelModel.class.getName();
+
+    /**
+     * #475: every row made without an id answers the same one, Quality settings and the rows a post
+     * menu's items become alike, so picking Quality settings took Playback speed off a feed video's
+     * sheet. Only the row wearing the HD icon is Quality settings now.
+     */
+    @Test
+    public void onlyTheHdRowWithNoIdIsQualitySettings() {
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        NoIdRow quality = new NoIdRow("Quality settings", new IconBox(Icon.HD));
+        NoIdRow feedSpeed = new NoIdRow("Playback speed", new IconBox(null));
+        NoIdRow feedSkip = new NoIdRow("Skip silent parts: on", null);
+        NoIdRow product = new NoIdRow("Hide product", new IconBox(Icon.NUCLEUS_HIDE));
+        List<Object> rows = Arrays.asList(quality, feedSpeed, feedSkip, product, reelSpeed);
+        assertSame("nothing picked keeps them", rows, PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertEquals("of the rows with no id only Quality settings is written down",
+                Arrays.asList("BEST_GUESS_POST", "PLAYBACK_SPEED"),
+                new ArrayList<>(PostMenuItems.parse(Settings.SEEN_POST_MENU_ITEMS.savedValue())));
+
+        PostMenuItems.hide(Collections.singletonList("BEST_GUESS_POST"));
+        assertEquals(Arrays.asList(feedSpeed, feedSkip, product, reelSpeed),
+                PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertTrue(PostMenuItems.reelRowHidden(quality, REEL_MODEL, "A04"));
+        assertFalse("a post menu's Playback speed stays", PostMenuItems.reelRowHidden(feedSpeed, REEL_MODEL, "A04"));
+        assertFalse(PostMenuItems.reelRowHidden(product, REEL_MODEL, "A04"));
+        assertEquals("Quality settings", PostMenuItems.label("BEST_GUESS_POST"));
+        assertNull(PostMenuItems.reelKind(PostMenuItems.NO_ID));
+        assertNull(PostMenuItems.reelKind(PostMenuItems.NO_ID, "RUNNING"));
+        assertEquals("BEST_GUESS_POST", PostMenuItems.reelKind(PostMenuItems.NO_ID, "HD"));
+    }
+
+    /**
+     * #475: Remix this reel never joined the list, since a reel open to remixes makes the row with
+     * no id (588 LX/0aiJ;->A00), and only its icon tells it apart. One that isn't open to them makes
+     * it as fds_control_remix_video. Both are Remix, and picking it leaves the other rows alone.
+     */
+    @Test
+    public void remixThisReelJoinsTheListAndGoesAlone() {
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        NoIdRow remix = new NoIdRow("Remix this reel", new IconBox(Icon.ARROWS_SQUARE_ADD));
+        ReelRow remixOff = new ReelRow("Remix this reel", "fds_control_remix_video");
+        NoIdRow quality = new NoIdRow("Quality settings", new IconBox(Icon.HD));
+        NoIdRow feedSpeed = new NoIdRow("Playback speed", new IconBox(null));
+        NoIdRow product = new NoIdRow("Hide product", new IconBox(Icon.NUCLEUS_HIDE));
+        List<Object> rows = Arrays.asList(reelSpeed, quality, remix, feedSpeed, product, saveReel);
+        assertSame("nothing picked keeps them", rows, PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertEquals("Remix is written down with the rows that have a kind",
+                Arrays.asList("PLAYBACK_SPEED", "BEST_GUESS_POST", "REMIX", "SAVE"),
+                new ArrayList<>(PostMenuItems.parse(Settings.SEEN_POST_MENU_ITEMS.savedValue())));
+        assertEquals("Remix this reel", PostMenuItems.label("REMIX"));
+
+        PostMenuItems.hide(Collections.singletonList("REMIX"));
+        assertEquals(Arrays.asList(reelSpeed, quality, feedSpeed, product, saveReel),
+                PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertTrue(PostMenuItems.reelRowHidden(remix, REEL_MODEL, "A04"));
+        assertTrue("the row of a reel closed to remixes goes too", PostMenuItems.reelRowHidden(remixOff, REEL_MODEL, "A04"));
+        assertFalse(PostMenuItems.reelRowHidden(quality, REEL_MODEL, "A04"));
+        assertFalse(PostMenuItems.reelRowHidden(feedSpeed, REEL_MODEL, "A04"));
+        assertEquals("REMIX", PostMenuItems.reelKind("fds_control_remix_video"));
+        assertNull("an icon alone is no kind", PostMenuItems.reelKind(null, "ARROWS_SQUARE_ADD"));
+    }
+
+    /**
+     * #475 on the S22 (588, 2026-11-29): a reel open to remixes makes its Remix row as LX/0Zsh with a
+     * null id (LX/0aiJ.2), and 0Zsh answers a null id with fds_control_type_other, the id Request
+     * community note has too. The list never offered Remix this reel, and picking Request community
+     * note would have taken Remix along. The remix icon tells the two apart.
+     */
+    @Test
+    public void aRemixRowAnsweringOtherIsRemixAndRequestCommunityNoteStaysApart() {
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        OtherRow remix = new OtherRow("Remix this reel", new IconBox(Icon.ARROWS_SQUARE_ADD));
+        OtherRow note = new OtherRow("Request community note", new IconBox(null));
+        List<Object> rows = Arrays.asList(reelSpeed, saveReel, remix, note);
+        assertSame("nothing picked keeps them", rows, PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertEquals("both are written down, each as its own kind",
+                Arrays.asList("PLAYBACK_SPEED", "SAVE", "REMIX", "OTHER"),
+                new ArrayList<>(PostMenuItems.parse(Settings.SEEN_POST_MENU_ITEMS.savedValue())));
+
+        PostMenuItems.hide(Collections.singletonList("REMIX"));
+        assertEquals(Arrays.asList(reelSpeed, saveReel, note), PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertTrue(PostMenuItems.reelRowHidden(remix, REEL_MODEL, "A04"));
+        assertFalse(PostMenuItems.reelRowHidden(note, REEL_MODEL, "A04"));
+
+        PostMenuItems.hide(Collections.singletonList("OTHER"));
+        assertEquals("picking Request community note leaves Remix",
+                Arrays.asList(reelSpeed, saveReel, remix), PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertFalse(PostMenuItems.reelRowHidden(remix, REEL_MODEL, "A04"));
+        assertEquals("REMIX", PostMenuItems.reelKind(PostMenuItems.OTHER_ROW, "ARROWS_SQUARE_ADD"));
+        assertEquals("OTHER", PostMenuItems.reelKind(PostMenuItems.OTHER_ROW, null));
+    }
 
     private final ReelRow reelInterested = new ReelRow("Interested", "fds_control_type_preference_signal_positive");
     private final ReelRow reelSpeed = new ReelRow("Playback speed", "fds_control_playback_speed");
@@ -428,6 +758,8 @@ public class PostMenuItemsTest {
         assertEquals("AUDIO_AND_LANGUAGE", PostMenuItems.reelKind("fds_audio_and_language_control"));
         assertEquals("LEGAL_REPORT", PostMenuItems.reelKind("legal_report"));
         assertNull("Hushfacebook's own row", PostMenuItems.reelKind("hushfacebook_download_reel"));
+        assertEquals("Skip silent parts has no switch of its own (#475)", "SKIP_SILENT_PARTS",
+                PostMenuItems.reelKind("hushfacebook_skip_silence"));
         assertNull(PostMenuItems.reelKind("fds_control_"));
         assertNull(PostMenuItems.reelKind("9 lives"));
         assertNull(PostMenuItems.reelKind(null));
@@ -456,6 +788,21 @@ public class PostMenuItemsTest {
         String line = statusLine(FamilyNames.POST_MENU_ITEMS);
         assertNotNull(String.join("\n", HookStatus.report()), line);
         assertTrue(line, line.contains(PostMenuItems.REEL_HIDDEN + " 3"));
+    }
+
+    /** #475: Skip silent parts' row is offered once a sheet showed it, and leaves the sheet when picked. */
+    @Test
+    public void skipSilentPartsIsOfferedAndLeavesTheSheetWhenPicked() {
+        PatchFamilyForTests.carry(PatchFamily.POST_MENU_ITEMS);
+        ReelRow skip = new ReelRow("Skip silent parts: on", "hushfacebook_skip_silence");
+        List<Object> rows = Arrays.asList(reelSpeed, skip, ownDownload, captions);
+        assertSame("nothing picked keeps it", rows, PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertTrue(PostMenuItems.choices().contains("SKIP_SILENT_PARTS"));
+
+        PostMenuItems.hide(Collections.singletonList("SKIP_SILENT_PARTS"));
+        assertEquals(Arrays.asList(reelSpeed, ownDownload, captions), PostMenuItems.reelRows(rows, REEL_MODEL, "A04"));
+        assertTrue(PostMenuItems.reelRowHidden(skip, REEL_MODEL, "A04"));
+        assertFalse("the Download row keeps its own switch", PostMenuItems.reelRowHidden(ownDownload, REEL_MODEL, "A04"));
     }
 
     @Test

@@ -8,6 +8,7 @@
 package app.morphe.patches.facebook.downloads.reel
 
 import app.morphe.patcher.StringComparisonType
+import app.morphe.patcher.patch.patch
 import app.morphe.patches.facebook.feed.aidetected.EXTENSION_CLASSES
 import app.morphe.patches.facebook.feed.holdsString
 import app.morphe.patches.facebook.feed.refresh.enumConstant
@@ -32,12 +33,12 @@ import app.morphe.patches.facebook.misc.extension.requireParameterIntact
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.util.ControlFlow
 import app.morphe.util.addInstructionsAtControlFlowLabel
 import app.morphe.util.classDefForEachReferencing
+import app.morphe.util.executeBytecode
 import app.morphe.util.singleOrPatchException
 import app.morphe.util.findMutableMethodOf
 import app.morphe.util.readsAfter
@@ -176,7 +177,7 @@ internal const val VERTICAL_UFI = "$HANDLER->verticalUfi(Z)Z"
  * reads a shared place saves the wrong one.
  */
 @Suppress("unused")
-val downloadReelPatch = bytecodePatch(
+val downloadReelPatch = patch(
     name = "Download any reel",
     description = "Adds a Download button beside every reel and a Download row to its More menu, so you can keep " +
         "reels on your phone. Videos save at the quality you set, best by default. The More menu also gets Copy " +
@@ -189,7 +190,7 @@ val downloadReelPatch = bytecodePatch(
     compatibleWith(*AppCompatibilities.facebook())
     dependsOn(facebookExtensionPatch)
 
-    execute {
+    executeBytecode {
         // ---- the Kotlin type the handler runs on ------------------------------------------------
         //
         // The handler is a Java class implementing Function1, and the extension carries no Kotlin
@@ -1172,7 +1173,9 @@ $it
  * **consecutive** registers, so its block sits high at `v40` and each value is moved up once it is
  * built. The accessibility actions (two since 586) go in as null, as Facebook's own sidebar button
  * passes them: an action makes the button long-clickable, and its long press opened an empty gray
- * pop-up (#518).
+ * pop-up (#518). The first Boolean is no too. On 588 (arm64 LX/09Hd;->A0D) yes asks for the label
+ * Facebook shows on a long press while the phone's font size is above default, and that label is
+ * the caption, which is blank here, so the long press opened an empty gray box (#518 again).
  * `new-instance` and `const-string` take 8-bit registers, so those can write high directly.
  *
  * The six parameters are the session, the scoped context, the player, the reel's story and the
@@ -1235,7 +1238,7 @@ ${(1..shift).joinToString("") { "        move-object/from16 v${42 + it}, v2\n" }
 
         move-object/from16 v40, v6
         sget-object v41, ${mode.definingClass}->${mode.name}:${mode.type}
-        sget-object v${46 + shift}, Ljava/lang/Boolean;->TRUE:Ljava/lang/Boolean;
+        sget-object v${46 + shift}, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
         sget-object v${47 + shift}, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;
         const-string v${48 + shift}, "$testId"
         const-string v${49 + shift}, "$CAPTION"

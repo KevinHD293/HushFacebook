@@ -80,9 +80,12 @@ public class CommentSheetOptionsTest {
         Settings.LIKE_ONLY.resetToDefault();
         Settings.HIDE_COMMENT_GIF_STICKER_BUTTONS.resetToDefault();
         Settings.HIDE_COMMENT_EMOJI_ROW.resetToDefault();
+        Settings.KEEP_COMMENT_KEYBOARD_CLOSED.resetToDefault();
+        Settings.KEEP_COMMENTS_CLOSED_ON_TEXT_TAP.resetToDefault();
         Settings.HIDE_COMMENT_BOX_LINE.resetToDefault();
         Settings.HIDE_VIDEO_COMMENT_COMPOSER.resetToDefault();
         Settings.HIDE_COMMENT_BOX.resetToDefault();
+        Settings.HIDE_LIVE_COMMENT_BAR.resetToDefault();
         Settings.OPEN_REPLY_THREADS.resetToDefault();
         Settings.LOAD_WHOLE_REPLY_THREADS.resetToDefault();
         Settings.HIDE_REPLIES_BUTTON.resetToDefault();
@@ -140,6 +143,64 @@ public class CommentSheetOptionsTest {
         PauseForTests.resume();
         SettingsContextRule.withoutContext(() -> assertFalse("the emoji row went before the settings were ready",
                 CommentSheetOptions.holdsEmojiRow()));
+    }
+
+    @Test
+    public void theKeyboardStaysClosedOnlyUnderItsOwnSwitch() {
+        Settings.HIDE_COMMENT_EMOJI_ROW.save(true);
+        assertTrue("the emoji row switch kept the keyboard closed", CommentSheetOptions.keyboardOnFirstLoad(true));
+        Settings.KEEP_COMMENT_KEYBOARD_CLOSED.save(true);
+        assertFalse("the keyboard still came up", CommentSheetOptions.keyboardOnFirstLoad(true));
+        assertFalse("comments that open without the keyboard got it", CommentSheetOptions.keyboardOnFirstLoad(false));
+        assertEquals(FamilyNames.COMMENT_SHEET_OPTIONS + ": invoked 3, 1 found, 0 missing. Counted: "
+                + CommentSheetOptions.KEYBOARD_KEPT_CLOSED + " 1", statusLine());
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertTrue("a paused Hushfacebook kept the keyboard closed", CommentSheetOptions.keyboardOnFirstLoad(true));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() -> assertTrue("the keyboard stayed closed before the settings were ready",
+                CommentSheetOptions.keyboardOnFirstLoad(true)));
+    }
+
+    /**
+     * A post with no comments yet (#594): Facebook focuses the comment box once they've loaded
+     * unless the params say to skip it, so under the switch they always do. The S22 raised the
+     * keyboard there with the switch on, from that second path.
+     */
+    @Test
+    public void onAPostWithNoCommentsTheKeyboardIsSkippedOnlyUnderItsOwnSwitch() {
+        Settings.HIDE_COMMENT_EMOJI_ROW.save(true);
+        assertFalse("the emoji row switch skipped the keyboard", CommentSheetOptions.suppressKeyboard(false));
+        Settings.KEEP_COMMENT_KEYBOARD_CLOSED.save(true);
+        assertTrue("the keyboard still came up on a post with no comments", CommentSheetOptions.suppressKeyboard(false));
+        assertTrue("comments Facebook already kept closed lost it", CommentSheetOptions.suppressKeyboard(true));
+        assertEquals(FamilyNames.COMMENT_SHEET_OPTIONS + ": invoked 3, 1 found, 0 missing. Counted: "
+                + CommentSheetOptions.EMPTY_KEYBOARD_KEPT_CLOSED + " 1", statusLine());
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertFalse("a paused Hushfacebook skipped the keyboard", CommentSheetOptions.suppressKeyboard(false));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() -> assertFalse("the keyboard was skipped before the settings were ready",
+                CommentSheetOptions.suppressKeyboard(false)));
+    }
+
+    /**
+     * A tap on a post's text (#594) opens its comments with flyout context 5 on 588, the Comment
+     * button with 3 (the S22, 2026-11-26). Under the switch only the text tap stays closed.
+     */
+    @Test
+    public void onlyATapOnAPostsTextStaysClosedAndOnlyUnderItsOwnSwitch() {
+        Settings.KEEP_COMMENT_KEYBOARD_CLOSED.save(true);
+        assertFalse("the keyboard switch kept a text tap's comments closed", CommentSheetOptions.keepsCommentsClosed(5));
+        Settings.KEEP_COMMENTS_CLOSED_ON_TEXT_TAP.save(true);
+        assertTrue("a tap on the post's text still opened comments", CommentSheetOptions.keepsCommentsClosed(5));
+        assertFalse("the Comment button stopped opening comments", CommentSheetOptions.keepsCommentsClosed(3));
+        assertFalse("a sheet with no context stayed closed", CommentSheetOptions.keepsCommentsClosed(null));
+        assertEquals(FamilyNames.COMMENT_SHEET_OPTIONS + ": invoked 4, 1 found, 0 missing. Counted: "
+                + CommentSheetOptions.TEXT_TAP_KEPT_CLOSED + " 1", statusLine());
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        assertFalse("a paused Hushfacebook kept a text tap's comments closed", CommentSheetOptions.keepsCommentsClosed(5));
+        PauseForTests.resume();
+        SettingsContextRule.withoutContext(() -> assertFalse("a text tap's comments stayed closed before the settings were ready",
+                CommentSheetOptions.keepsCommentsClosed(5)));
     }
 
     /** Facebook's top border: the line's color filling the box, the box's color over it, 3 px down. */
@@ -283,6 +344,59 @@ public class CommentSheetOptionsTest {
         assertEquals("before the settings, the box went", View.VISIBLE, early.getVisibility());
     }
 
+    /**
+     * Hide the live video comment bar (#537): on, the bar a live video builds is gone, and a frame
+     * where Facebook showed it again is skipped with the bar gone. Off, paused, detached, before the
+     * settings or under the comment box's switch, the bar is Facebook's.
+     */
+    @Test
+    public void theLiveCommentBarGoesAndStaysGoneUnderItsOwnSwitch() {
+        android.app.Activity activity = Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        FrameLayout player = new FrameLayout(activity);
+        activity.setContentView(player);
+
+        Settings.HIDE_COMMENT_BOX.save(true);
+        View kept = new View(activity);
+        LiveCommentBar.barBuilt(kept);
+        assertEquals("the comment box's switch hid the live bar", View.VISIBLE, kept.getVisibility());
+        Settings.HIDE_COMMENT_BOX.save(false);
+
+        Settings.HIDE_LIVE_COMMENT_BAR.save(true);
+        View bar = new View(activity);
+        LiveCommentBar.barBuilt(bar);
+        LiveCommentBar.barBuilt(null);
+        assertEquals(View.GONE, bar.getVisibility());
+        player.addView(bar);
+        player.addView(kept);
+        bar.setVisibility(View.VISIBLE);
+        assertTrue("a frame drawing the bar went ahead", player.getViewTreeObserver().dispatchOnPreDraw());
+        assertEquals(View.GONE, bar.getVisibility());
+        assertFalse("a frame without the bar was held back", player.getViewTreeObserver().dispatchOnPreDraw());
+        assertEquals("another view lost its place", View.VISIBLE, kept.getVisibility());
+        assertEquals(FamilyNames.COMMENT_SHEET_OPTIONS + ": invoked 3, 1 found, 0 missing. Counted: "
+                + LiveCommentBar.BAR_HIDDEN + " 1", statusLine());
+
+        Settings.HIDE_LIVE_COMMENT_BAR.save(false);
+        bar.setVisibility(View.VISIBLE);
+        assertFalse("off, the bar was held", player.getViewTreeObserver().dispatchOnPreDraw());
+        assertEquals(View.VISIBLE, bar.getVisibility());
+
+        Settings.HIDE_LIVE_COMMENT_BAR.save(true);
+        player.removeView(bar);
+        bar.setVisibility(View.VISIBLE);
+        assertFalse("a bar taken off the screen was still held", player.getViewTreeObserver().dispatchOnPreDraw());
+        assertEquals(View.VISIBLE, bar.getVisibility());
+
+        View paused = new View(activity);
+        PauseForTests.pause(HushfacebookPause.Reason.SWITCH);
+        LiveCommentBar.barBuilt(paused);
+        PauseForTests.resume();
+        View early = new View(activity);
+        SettingsContextRule.withoutContext(() -> LiveCommentBar.barBuilt(early));
+        assertEquals("paused, the bar went", View.VISIBLE, paused.getVisibility());
+        assertEquals("before the settings, the bar went", View.VISIBLE, early.getVisibility());
+    }
+
     @Test
     public void videoCommentComposerUsesItsOwnSwitch() {
         assertFalse("the video comment composer was hidden by default",
@@ -308,25 +422,42 @@ public class CommentSheetOptionsTest {
     }
 
     @Test
-    public void onAnOpenThreadsRepliesPageOnByThemselvesAndAreCounted() {
+    public void onAReplyPagerLoadsItsPageOnceWithoutATapAndIsCounted() {
         Settings.LOAD_WHOLE_REPLY_THREADS.save(true);
-        assertTrue("a thread's replies kept View more replies", CommentSheetOptions.loadWholeReplyThreads(false));
-        assertTrue("a list Facebook pages on was stopped", CommentSheetOptions.loadWholeReplyThreads(true));
+        Object page = new Object();
+        FakeReplyPager pager = new FakeReplyPager(page, 1);
+        CommentSheetOptions.loadRestOfThread(pager);
+        assertEquals("the page was loaded off the main thread, where Facebook lays the pager out", 0, pager.runs());
+        assertEquals("a reply pager laid out left its page waiting for a tap", 1, pager.layOut());
+        assertEquals("a pager laid out again before its page came in asked for it again", 1, pager.layOut());
+        assertEquals("a pager drawn again over the same page asked for it again", 0, new FakeReplyPager(page, 1).layOut());
+        assertEquals("the thread's next pager left its page waiting for a tap", 1, new FakeReplyPager(2).layOut());
         assertFalse("loading whole threads opened every thread", CommentSheetOptions.openReplyThreads(false));
-        assertEquals(FamilyNames.COMMENT_SHEET_OPTIONS + ": invoked 3, 2 found, 0 missing. Counted: "
-                + CommentSheetOptions.THREAD_LOADS_IN_FULL + " 1", statusLine());
+        assertEquals(FamilyNames.COMMENT_SHEET_OPTIONS + ": invoked 6, 2 found, 0 missing. Counted: "
+                + CommentSheetOptions.THREAD_LOADS_IN_FULL + " 2", statusLine());
+    }
+
+    @Test
+    public void thePagerUnderAPostsOwnCommentsOrOneWithoutALoaderWaitsForATap() {
+        Settings.LOAD_WHOLE_REPLY_THREADS.save(true);
+        assertEquals("the pager under a post's own comments loaded without a tap", 0, new FakeReplyPager(0).layOut());
+        CommentSheetOptions.loadRestOfThread(new Object());
+        CommentSheetOptions.loadRestOfThread(null);
+        String line = statusLine();
+        assertFalse("a pager left to Facebook was counted: " + line, line != null && line.contains("Counted"));
+        assertFalse("a pager without a loader threw: " + line, line != null && line.contains("threw"));
     }
 
     @Test
     public void bothReplySwitchesWorkTogetherAndApart() {
         Settings.OPEN_REPLY_THREADS.save(true);
-        assertFalse("Open every reply thread paged a thread's replies on", CommentSheetOptions.loadWholeReplyThreads(false));
+        assertEquals("Open every reply thread loaded a thread's page without a tap", 0, new FakeReplyPager(1).layOut());
         Settings.LOAD_WHOLE_REPLY_THREADS.save(true);
         assertTrue("with both on, a thread started closed", CommentSheetOptions.openReplyThreads(false));
-        assertTrue("with both on, a thread's replies kept View more replies", CommentSheetOptions.loadWholeReplyThreads(false));
+        assertEquals("with both on, a thread's page waited for a tap", 1, new FakeReplyPager(1).layOut());
         Settings.OPEN_REPLY_THREADS.save(false);
         assertFalse("Load whole reply threads alone opened a thread", CommentSheetOptions.openReplyThreads(false));
-        assertTrue("alone, a tapped thread's replies kept View more replies", CommentSheetOptions.loadWholeReplyThreads(false));
+        assertEquals("alone, a tapped thread's page waited for a tap", 1, new FakeReplyPager(1).layOut());
     }
 
     @Test
@@ -335,7 +466,7 @@ public class CommentSheetOptionsTest {
         assertFalse("a row Facebook gave words-only taps kept them", CommentSheetOptions.viewMoreRepliesTextOnly(true));
         assertFalse("a row Facebook already lets the whole row take was changed",
                 CommentSheetOptions.viewMoreRepliesTextOnly(false));
-        assertFalse("tapping anywhere on the row loaded whole threads", CommentSheetOptions.loadWholeReplyThreads(false));
+        assertEquals("tapping anywhere on the row loaded whole threads", 0, new FakeReplyPager(1).layOut());
         assertEquals(FamilyNames.COMMENT_SHEET_OPTIONS + ": invoked 3, 2 found, 0 missing. Counted: "
                 + CommentSheetOptions.WHOLE_ROW_TAPS + " 1", statusLine());
     }
@@ -365,27 +496,25 @@ public class CommentSheetOptionsTest {
     }
 
     @Test
-    public void offPausedOrColdAThreadsRepliesKeepFacebooksPager() {
+    public void offPausedOrColdAThreadsPagerWaitsForATap() {
         assertFalse("Load whole reply threads doesn't start off", Settings.LOAD_WHOLE_REPLY_THREADS.get());
-        assertFalse("off, a thread's replies paged on", CommentSheetOptions.loadWholeReplyThreads(false));
-        assertTrue("off, a list Facebook pages on was stopped", CommentSheetOptions.loadWholeReplyThreads(true));
+        assertEquals("off, a thread's page loaded without a tap", 0, new FakeReplyPager(1).layOut());
 
         Settings.LOAD_WHOLE_REPLY_THREADS.save(true);
         for (HushfacebookPause.Reason reason : new HushfacebookPause.Reason[] {
                 HushfacebookPause.Reason.SWITCH, HushfacebookPause.Reason.CRASH_LOOP,
                 HushfacebookPause.Reason.MARKER_FILE}) {
             PauseForTests.pause(reason);
-            assertFalse("a Hushfacebook paused by " + reason + " paged a thread's replies on",
-                    CommentSheetOptions.loadWholeReplyThreads(false));
+            assertEquals("a Hushfacebook paused by " + reason + " loaded a thread's page without a tap",
+                    0, new FakeReplyPager(1).layOut());
             PauseForTests.resume();
         }
-        SettingsContextRule.withoutContext(() -> assertFalse(
-                "a thread's replies paged on before the settings were ready", CommentSheetOptions.loadWholeReplyThreads(false)));
+        SettingsContextRule.withoutContext(() -> assertEquals(
+                "a thread's page loaded before the settings were ready", 0, new FakeReplyPager(1).layOut()));
 
         String line = statusLine();
-        assertFalse("a list left to Facebook was counted: " + line, line != null && line.contains("Counted"));
-        assertTrue("on again after the pause, a thread's replies kept View more replies",
-                CommentSheetOptions.loadWholeReplyThreads(false));
+        assertFalse("a pager left to Facebook was counted: " + line, line != null && line.contains("Counted"));
+        assertEquals("on again after the pause, a thread's page waited for a tap", 1, new FakeReplyPager(1).layOut());
     }
 
     @Test
@@ -790,7 +919,7 @@ public class CommentSheetOptionsTest {
                 Settings.TAP_ANYWHERE_ON_VIEW_MORE_REPLIES, Settings.HIDE_POST_COMMENT_PREVIEWS,
                 Settings.HIDE_COMMENT_DOWNVOTE_BUTTON, Settings.HIDE_COMMENT_LIKE_BUTTON, Settings.HIDE_COMMENT_REPLY_BUTTON,
                 Settings.HIDE_COMMENTER_BADGES, Settings.HIDE_COMMENT_EMOJI_ROW, Settings.HIDE_COMMENT_BOX_LINE, Settings.HIDE_COMMENT_BOX,
-                Settings.SHOW_EVERY_COMMENT_REACTION}) {
+                Settings.SHOW_EVERY_COMMENT_REACTION, Settings.HIDE_LIVE_COMMENT_BAR}) {
             assertFalse(setting.key + " asks for a restart, but each hook reads it again", setting.rebootApp);
             assertNull(setting.key + " asks before it changes", setting.userDialogMessage);
             assertTrue("Pause and the report don't know " + setting.key,

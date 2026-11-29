@@ -11,7 +11,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.facebook.feed.holdsString
@@ -26,6 +26,7 @@ import app.morphe.patches.facebook.misc.upsells.definesImmutableCopy
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.addInstructionsAtControlFlowLabel
 import app.morphe.util.classDefForEachReferencing
+import app.morphe.util.executeBytecode
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -115,6 +116,37 @@ import com.android.tools.smali.dexlib2.iface.reference.TypeReference
  *   times the offset round its left or right edge (two small helpers calling setRotationY) and puts
  *   it back square once it's settled. Each setRotationY in the cube goes through the extension in the
  *   same registers, so with the switch on a page keeps the slide and loses the turn.
+ * - The Follow button on a story from someone you don't follow (#543, 588 arm64 LX/0BKd;) is an older
+ *   Litho component that names itself "FollowButtonComponent" in its constructor and keeps the
+ *   session, the bucket, the card and whether you follow them. Its layout (A1B) answers null itself
+ *   on your own stories, so the patch answers null first thing on a yes.
+ * - The "Up next" card (#544, 588 arm64 LX/0aWp;, "StoryViewerExtensionForwardComponent", strings
+ *   "Up next", "in %1$d", "View now") sits over the first story of the next people's stories and
+ *   counts down. The story page (LX/0BAt;) builds it while a flag of its state (LX/0BBu;->A0V) is set,
+ *   and its should-play check (A0S) holds the story still while it's set, so drawing nothing would
+ *   leave a story that never plays. The card's dismiss (a static A0A) clears the flag on the state's
+ *   builder (LX/0BBs;), and the page's initial state (A1I) is the one other method that writes it:
+ *   true for an ExtendedProfileRegularStoryBucket when a config says so. That value goes through the
+ *   extension, which answers false on a yes, as if the card had been dismissed before it showed.
+ * - The bar under someone else's story (#542: repost, "Send message..." and the quick reactions) comes
+ *   from one of two places the footer (LX/0BCj;) picks between by config. One is the component
+ *   (LX/0BIv;) whose render builds "ReplyBarContainerSection" (LX/0BJ1;) inside a recycler keyed
+ *   "reply_bar_buttons_container"; it answers null first thing on a yes. The other is the newer
+ *   footer (LX/0W8I;), which builds the feedback bar (LX/0W8K;) and, itself, the quick reactions'
+ *   "StoryViewerReactionBarSection" (LX/0BJ7;); it answers null first thing on a yes too. The
+ *   feedback bar's render also answers null unless its companion's kept
+ *   isFeedbackBarSupportedForBucket says yes, and that check says no first thing on a yes. A Page's
+ *   story on 588 showed why the footer needs its own hook: the feedback bar was already empty there
+ *   and the reactions stayed.
+ * - A swipe up on someone else's story (#542 again) slides up the reply sheet (588 arm64 LX/0aZ3;,
+ *   StoryViewerReplyDialog with its swipeUpLWRView: quick replies, View full, Send message, GIF and
+ *   the reactions) even with the bar gone. The page's gesture listener (LX/0Coq;) hands each move to
+ *   the kept handleDrag (LX/0BBT;), which past the upward fling threshold (cmpl-float then if-lez)
+ *   checks the bucket and a "sheet already open" flag of its own, then tags the sheet's marker
+ *   "swipe_up" and opens it through a (bucket, card, int) helper (LX/0azj;->A01, mode 1,
+ *   "story_viewer_message_composer_swipe_up"). The hook asks the reply bar's switch right after the
+ *   threshold test and on a yes takes the same exit as an already-open sheet, so the story keeps
+ *   playing and nothing opens.
  */
 
 internal const val STORY_VIEWER_CLEANUP_PATCH = "Clean up the story viewer"
@@ -170,36 +202,81 @@ internal val SUBSCRIBE_FIELDS = listOf("Lcom/facebook/auth/usersession/FbUserSes
 /** How far before the string the click handler casts the pill: 48 instructions in 585. */
 private const val SUBSCRIBE_REACH = 80
 
+/** What the Follow button on a story names itself in its constructor (#543). */
+internal const val FOLLOW_BUTTON = "FollowButtonComponent"
+
+/** The story Follow button's fields: the session, the person's stories, the card and whether you follow them. */
+internal val FOLLOW_FIELDS = listOf(
+    "Lcom/facebook/auth/usersession/FbUserSession;", "Lcom/facebook/stories/model/StoryBucket;",
+    "Lcom/facebook/stories/model/StoryCard;", "Z",
+)
+
+internal const val HIDE_FOLLOW = "$STORY_VIEWER_CLEANUP->hideFollow()Z"
+
+/** What the "Up next" card over the next people's stories names itself (#544). */
+internal const val UP_NEXT_CARD = "StoryViewerExtensionForwardComponent"
+
+internal const val SHOW_UP_NEXT = "$STORY_VIEWER_CLEANUP->showUpNext(Z)Z"
+
+/** What the bar under someone else's story names itself in its constructor (#542). */
+internal const val REPLY_BAR_SECTION = "ReplyBarContainerSection"
+
+/**
+ * What the row of quick reactions under a story names itself in its constructor (#542). The newer
+ * footer builds it next to the feedback bar, outside the [REPLY_BAR_SECTION], which is how a Page's
+ * story keeps its reactions when the feedback bar has nothing to show.
+ */
+internal const val REACTION_BAR_SECTION = "StoryViewerReactionBarSection"
+
+/** The kept name of the check that decides whether a story gets the newer feedback bar (#542). */
+internal const val FEEDBACK_BAR_CHECK = "isFeedbackBarSupportedForBucket"
+
+internal const val HIDE_REPLY_BAR = "$STORY_VIEWER_CLEANUP->hideReplyBar()Z"
+
+/** The kept name of the story page's drag handler, which opens the reply sheet on a swipe up (#542). */
+internal const val STORY_DRAG = "handleDrag"
+
+/** What the drag handler tags the reply sheet's performance marker with when a swipe up opens it (#542). */
+internal const val SWIPE_UP_SOURCE = "swipe_up"
+
 /**
  * Takes the song and effect credits off the line under the poster's name on a story, and the
- * suggested replies off the bottom, and can draw a progress bar along the bottom (#380) and slide
- * from one person's stories to the next without the cube turn (#521).
+ * suggested replies or the whole reply bar off the bottom (with the sheet a swipe up opens, #542),
+ * and can draw a progress bar along the bottom (#380) and slide
+ * from one person's stories to the next without the cube turn (#521), and keep the time next to the
+ * name on the stories that leave it out (#563).
  *
  * In the default selection with every switch off, so nothing changes until one is turned on.
  */
 @Suppress("unused")
-val storyViewerCleanupPatch = bytecodePatch(
+val storyViewerCleanupPatch = patch(
     name = "Clean up the story viewer",
-    description = "Switches that take the song and effect credits and the Subscribe button off a story, the " +
-        "suggested replies off the bottom while the reply box stays, and the cards between stories that ask you to " +
-        "make your own out of the viewer. Two more add a thin progress bar along the bottom like the one on Reels " +
-        "and swap the cube turn between people's stories for a plain slide. All start off. Turn them on in " +
-        "Hushfacebook settings > Stories.",
+    description = "Switches that take the song and effect credits and the Subscribe and Follow buttons off a " +
+        "story, the suggested replies or the whole reply bar off the bottom, the Up next card off the next " +
+        "people's stories, and the cards between stories that ask you to make your own out of the viewer. Two more " +
+        "add a thin progress bar along the bottom like the one on Reels and swap the cube turn between people's " +
+        "stories for a plain slide. Another puts how long ago a story was posted next to the name on stories that " +
+        "leave it out, like a Page's. All start off. Turn them on in Hushfacebook settings > Stories.",
 ) {
     category("Stories")
     dependsOn(settingsPatch, facebookExtensionPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         requireStatusMethod("storyViewerCleanup")
         cleanUpStoryViewer()
         dropCreditPills()
         hideSongPill()
         hideSubscribePill()
+        hideStoryFollow()
+        skipUpNextCard()
+        hideStoryReplyBar()
+        keepSwipeUpReplyClosed()
         hideCreateStoryCards()
         dropCreateCardsFromViewerList()
         followStoryProgress()
         flattenStoryCube()
+        showStoryTime()
         enableStatus("storyViewerCleanup")
     }
 }
@@ -466,6 +543,216 @@ internal fun BytecodePatchContext.hideSubscribePill() {
         it.name == render.name && it.returnType == render.returnType &&
             it.parameterTypes.map(CharSequence::toString) == render.parameterTypes.map(CharSequence::toString)
     }.answerWhen(HIDE_SUBSCRIBE, "const/4 v0, 0x0")
+}
+
+/** Whether [classDef]'s no-argument constructor hands [name] to its superclass, the way an older Litho component names itself. */
+internal fun namesItselfIn(classDef: ClassDef, name: String): Boolean = classDef.methods.any {
+    it.name == "<init>" && it.parameterTypes.isEmpty() && holdsString(it, name)
+}
+
+/** Whether [classDef] is a story's Follow button: it names itself [FOLLOW_BUTTON] and keeps the [FOLLOW_FIELDS]. */
+internal fun isStoryFollowButton(classDef: ClassDef): Boolean = namesItselfIn(classDef, FOLLOW_BUTTON) &&
+    classDef.fields.filter { !AccessFlags.STATIC.isSet(it.accessFlags) }.map { it.type }.sorted() == FOLLOW_FIELDS.sorted()
+
+/** An older Litho component's layout: its one instance method taking the component context alone and answering an object. */
+internal fun layoutOf(classDef: ClassDef): Method? = classDef.methods.singleOrNull {
+    it.name != "<init>" && it.parameterTypes.size == 1 && it.returnType.startsWith("L") && it.implementation != null &&
+        !AccessFlags.STATIC.isSet(it.accessFlags) && !AccessFlags.BRIDGE.isSet(it.accessFlags) &&
+        !AccessFlags.SYNTHETIC.isSet(it.accessFlags)
+}
+
+/** [method]'s own copy in [classDef]'s mutable class. */
+private fun BytecodePatchContext.mutableOf(type: String, method: Method): MutableMethod = mutableClassDefBy(type).methods.single {
+    it.name == method.name && it.returnType == method.returnType &&
+        it.parameterTypes.map(CharSequence::toString) == method.parameterTypes.map(CharSequence::toString)
+}
+
+/** Hooks the story Follow button's layout to answer null, as it does itself on your own stories (#543). */
+internal fun BytecodePatchContext.hideStoryFollow() {
+    val buttons = classDefByStrings(FOLLOW_BUTTON, StringComparisonType.EQUALS)
+        .filterNot { it.type.startsWith(EXTENSION_PACKAGE) }.distinctBy { it.type }.filter(::isStoryFollowButton)
+    val button = buttons.singleOrNull() ?: refuse("expected one story Follow button naming itself $FOLLOW_BUTTON, found ${buttons.size}")
+    val layout = layoutOf(button) ?: refuse("the story Follow button ${button.type} has no one layout method")
+    mutableOf(button.type, layout).answerWhen(HIDE_FOLLOW, "const/4 v0, 0x0")
+}
+
+/**
+ * The flag the "Up next" [card] clears when it's dismissed: the one boolean field its static methods
+ * write. The story's page reads it to decide whether to show the card and hold the story still.
+ */
+internal fun upNextFlag(card: ClassDef): FieldReference? = card.methods
+    .filter { AccessFlags.STATIC.isSet(it.accessFlags) && it.implementation != null }
+    .flatMap { method ->
+        method.implementation!!.instructions.filter { it.opcode == Opcode.IPUT_BOOLEAN }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+    }.distinctBy { "${it.definingClass}->${it.name}" }.singleOrNull()
+
+/** The indexes in [method] that write [flag]. */
+internal fun flagWrites(method: Method, flag: FieldReference): List<Int> =
+    method.implementation?.instructions?.toList().orEmpty().withIndex().filter { (_, it) ->
+        it.opcode == Opcode.IPUT_BOOLEAN && ((it as ReferenceInstruction).reference as FieldReference).let { field ->
+            field.definingClass == flag.definingClass && field.name == flag.name
+        }
+    }.map { it.index }
+
+/**
+ * Sends the value each first state of a story's page gives the "Up next" flag through the extension
+ * (#544). The card's own class and the state's builder, which copies the flag from one state to the
+ * next, are left alone; the one method left is the page's initial state.
+ */
+internal fun BytecodePatchContext.skipUpNextCard() {
+    val (card, _) = component(UP_NEXT_CARD)
+    val flag = upNextFlag(card) ?: refuse("expected the $UP_NEXT_CARD to clear one flag when it's dismissed")
+    val setters = mutableListOf<Pair<String, Method>>()
+    classDefForEachReferencing(types = listOf(flag.definingClass)) { classDef ->
+        if (classDef.type == flag.definingClass || classDef.type == card.type) return@classDefForEachReferencing
+        classDef.methods.filter { flagWrites(it, flag).isNotEmpty() }.forEach { setters += classDef.type to it }
+    }
+    val (type, setter) = setters.singleOrNull()
+        ?: refuse("expected one method outside the card and the state's builder to set the Up next flag, found ${setters.size}")
+    val method = mutableOf(type, setter)
+    // The last write first, so the indexes above it still hold.
+    for (at in flagWrites(method, flag).reversed()) {
+        val register = (method.getInstruction(at) as TwoRegisterInstruction).registerA
+        val call = if (register < 16) "invoke-static { v$register }, $SHOW_UP_NEXT"
+        else "invoke-static/range { v$register .. v$register }, $SHOW_UP_NEXT"
+        method.addInstructionsAtControlFlowLabel(
+            at,
+            """
+                $call
+                move-result v$register
+            """,
+        )
+    }
+}
+
+/** Whether [method] makes a new [type]. */
+internal fun createsInstance(method: Method, type: String): Boolean = method.implementation?.instructions?.any {
+    it.opcode == Opcode.NEW_INSTANCE && ((it as ReferenceInstruction).reference as TypeReference).type == type
+} == true
+
+/** The one section in this build that names itself [name] in its constructor. */
+private fun BytecodePatchContext.namedSection(name: String): ClassDef {
+    val sections = classDefByStrings(name, StringComparisonType.EQUALS)
+        .filterNot { it.type.startsWith(EXTENSION_PACKAGE) }.distinctBy { it.type }.filter { namesItselfIn(it, name) }
+    return sections.singleOrNull() ?: refuse("expected one section naming itself $name, found ${sections.size}")
+}
+
+/**
+ * Hooks every bar under someone else's story (#542). The component whose render builds the
+ * [REPLY_BAR_SECTION] and the newer footer, whose render builds the [REACTION_BAR_SECTION] itself,
+ * answer null first thing on a yes. The check that decides whether a story gets the newer feedback
+ * bar says no too, so that bar's render answers null wherever else it's drawn.
+ */
+internal fun BytecodePatchContext.hideStoryReplyBar() {
+    val section = namedSection(REPLY_BAR_SECTION)
+    val reactions = namedSection(REACTION_BAR_SECTION)
+    val holders = mutableListOf<ClassDef>()
+    val footers = mutableListOf<ClassDef>()
+    val checks = mutableSetOf<String>()
+    classDefForEachReferencing(types = listOf(section.type, reactions.type), names = listOf(FEEDBACK_BAR_CHECK)) { classDef ->
+        renderOf(classDef)?.let { render ->
+            if (createsInstance(render, section.type)) holders += classDef
+            if (createsInstance(render, reactions.type)) footers += classDef
+        }
+        classDef.methods.forEach { method ->
+            method.implementation?.instructions?.forEach { instruction ->
+                val called = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                if (called != null && called.name == FEEDBACK_BAR_CHECK && called.returnType == "Z") checks += called.definingClass
+            }
+        }
+    }
+    val holder = holders.singleOrNull()
+        ?: refuse("expected one component whose render builds the $REPLY_BAR_SECTION, found ${holders.size}")
+    mutableOf(holder.type, renderOf(holder)!!).answerWhen(HIDE_REPLY_BAR, "const/4 v0, 0x0")
+    val footer = footers.singleOrNull()
+        ?: refuse("expected one component whose render builds the $REACTION_BAR_SECTION, found ${footers.size}")
+    mutableOf(footer.type, renderOf(footer)!!).answerWhen(HIDE_REPLY_BAR, "const/4 v0, 0x0")
+
+    val owner = checks.singleOrNull() ?: refuse("expected one class answering $FEEDBACK_BAR_CHECK, found ${checks.size}")
+    val check = mutableClassDefBy(owner).methods.singleOrNull { it.name == FEEDBACK_BAR_CHECK && it.returnType == "Z" }
+        ?: refuse("$owner has no one $FEEDBACK_BAR_CHECK")
+    check.requireLocals(STORY_VIEWER_CLEANUP_PATCH, 1)
+    check.addInstructionsWithLabels(
+        0,
+        """
+            invoke-static { }, $HIDE_REPLY_BAR
+            move-result v0
+            if-eqz v0, :facebooks_check
+            const/4 v0, 0x0
+            return v0
+        """,
+        ExternalLabel("facebooks_check", check.getInstruction(0)),
+    )
+}
+
+/** Whether [method] hands the reply sheet's opener the story's bucket, its card and, last, how the sheet was asked for. */
+private fun opensReplySheet(method: Method): Boolean = method.implementation?.instructions?.any { instruction ->
+    val called = (instruction as? ReferenceInstruction)?.reference as? MethodReference ?: return@any false
+    val types = called.parameterTypes.map(CharSequence::toString)
+    called.returnType == "V" && STORY_BUCKET in types && STORY_CARD in types && types.lastOrNull() == "I"
+} == true
+
+/** Whether [method] is the story page's drag handler that opens the reply sheet on a swipe up. */
+internal fun isStoryDragHandler(method: Method): Boolean = method.name == STORY_DRAG && method.returnType == "V" &&
+    method.parameterTypes.map(CharSequence::toString) == listOf("Landroid/view/MotionEvent;") &&
+    holdsString(method, SWIPE_UP_SOURCE) && opensReplySheet(method)
+
+/**
+ * Where the drag handler, on a swipe up, checks whether it already took this one: the instruction at
+ * [at] reads that flag into [register], and a yes goes to [done], where an open sheet goes too.
+ */
+internal data class SwipeUpCheck(val at: Int, val register: Int, val done: Int)
+
+/**
+ * The swipe up's checks in [handler]: the first float compare of the drag's distance goes to them on
+ * no move down, and there the handler tests the sheet's open flag and then its own taken flag, both
+ * going to the same place. Null unless that's the shape.
+ */
+internal fun swipeUpCheck(handler: Method): SwipeUpCheck? {
+    val code = handler.implementation?.instructions?.toList() ?: return null
+    val offsets = code.runningFold(0) { offset, it -> offset + it.codeUnits }
+    fun target(i: Int) = offsets.indexOf(offsets[i] + (code[i] as OffsetInstruction).codeOffset).takeIf { it in code.indices }
+    val direction = (0 until code.size - 1).firstOrNull {
+        code[it].opcode == Opcode.CMPL_FLOAT && code[it + 1].opcode == Opcode.IF_LEZ
+    } ?: return null
+    val up = target(direction + 1) ?: return null
+    if (up + 2 >= code.size) return null
+    val open = code[up]
+    val taken = code[up + 1]
+    val again = code[up + 2]
+    if (open.opcode != Opcode.IF_NEZ || taken.opcode != Opcode.IGET_BOOLEAN || again.opcode != Opcode.IF_NEZ) return null
+    if (((taken as ReferenceInstruction).reference as FieldReference).definingClass != handler.definingClass) return null
+    val register = (taken as TwoRegisterInstruction).registerA
+    if ((again as OneRegisterInstruction).registerA != register) return null
+    val done = target(up) ?: return null
+    if (target(up + 2) != done) return null
+    return SwipeUpCheck(up + 1, register, done)
+}
+
+/**
+ * Keeps the reply sheet a swipe up on someone else's story opens shut while the reply bar is hidden
+ * (#542). Right after the drag handler checks the sheet isn't open already, it asks the reply bar's
+ * switch, and on a yes goes where it goes for a swipe it already took, so the story keeps playing.
+ */
+internal fun BytecodePatchContext.keepSwipeUpReplyClosed() {
+    val handlers = classDefByStrings(SWIPE_UP_SOURCE, StringComparisonType.EQUALS)
+        .filterNot { it.type.startsWith(EXTENSION_PACKAGE) }.distinctBy { it.type }
+        .flatMap { it.methods }.filter(::isStoryDragHandler)
+    val handler = handlers.singleOrNull()
+        ?: refuse("expected one $STORY_DRAG opening the reply sheet on $SWIPE_UP_SOURCE, found ${handlers.size}")
+    val check = swipeUpCheck(handler) ?: refuse("the story drag handler doesn't check a swipe up it already took")
+    if (check.register > 255) refuse("the story drag handler keeps its taken flag in v${check.register}, past what move-result reaches")
+    val method = mutableOf(handler.definingClass, handler)
+    method.addInstructionsWithLabels(
+        check.at,
+        """
+            invoke-static { }, $HIDE_REPLY_BAR
+            move-result v${check.register}
+            if-nez v${check.register}, :swipe_taken
+        """,
+        ExternalLabel("swipe_taken", method.getInstruction(check.done)),
+    )
 }
 
 /** The one method in [classes] answering a list from a list last, that tags its card with every one of [CREATE_CARD_SOURCES]. */

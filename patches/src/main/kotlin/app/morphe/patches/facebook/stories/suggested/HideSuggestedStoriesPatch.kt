@@ -8,7 +8,7 @@ import app.morphe.patcher.StringComparisonType
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patches.facebook.feed.TREE_JNI
 import app.morphe.patches.facebook.feed.aidetected.EXTENSION_CLASSES
@@ -24,6 +24,7 @@ import app.morphe.patches.facebook.misc.resignedtrust.sessionLookup
 import app.morphe.patches.facebook.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.classDefForEachReferencing
+import app.morphe.util.executeBytecode
 import app.morphe.util.singleOrPatchException
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -97,13 +98,13 @@ internal class TrayBuckets(
  * Hide Create story takes it out there (CreateStoryTiles.kt, issue #445).
  */
 @Suppress("unused")
-val hideSuggestedStoriesPatch = bytecodePatch(
+val hideSuggestedStoriesPatch = patch(
     name = "Hide suggested stories",
     description = "Removes stories Facebook suggests from people and Pages you don't follow, and the \"Find " +
         "friends from contacts\" card, so the Stories tray sticks to people you know. On by default. Turn it off " +
         "in Hushfacebook settings > Stories, where more switches, all off at first, also hide the Create story " +
-        "tile, the Pages you follow and the stories you've already watched, keep only the ones you've watched, or " +
-        "move the ones you've watched to the end.",
+        "tile, the Pages you follow, the people you know and the stories you've already watched, keep only the " +
+        "ones you've watched, or move the ones you've watched to the end.",
     default = true,
 ) {
     category("Stories")
@@ -111,7 +112,7 @@ val hideSuggestedStoriesPatch = bytecodePatch(
     dependsOn(facebookExtensionPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         val tray = trayBuckets()
         fillBucketStubs(tray)
         mutableClassDefBy(tray.constructor.definingClass).methods
@@ -213,7 +214,7 @@ internal fun BytecodePatchContext.trayBuckets(): TrayBuckets {
     if ("${flag.definingClass}->${type.name}()${type.returnType}" !in typed) {
         throw PatchException("$PATCH: no tree class answers ${flag.definingClass}->${type.name} with $BUCKET_TYPE_FIELD")
     }
-    // Hide stories from Pages and Hide seen stories need these, hiding suggested stories doesn't. A
+    // Hide stories from Pages or from people and Hide seen stories need these, hiding suggested stories doesn't. A
     // build without exactly one of each leaves its stub alone, and that switch says it can't work.
     val declared = classDefBy(flag.definingClass).methods.filter { it.parameterTypes.isEmpty() }
     val seen = declared.filter { "${flag.definingClass}->${it.name}()${it.returnType}" in watched }.singleOrNull()

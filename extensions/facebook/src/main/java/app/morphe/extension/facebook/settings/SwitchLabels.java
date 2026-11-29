@@ -23,7 +23,14 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_PROMOTED_POSTS) return L10n.t("Hide promoted posts");
         if (setting == Settings.HIDE_SPONSORED_PROFILE_POSTS) return L10n.t("Hide sponsored profile posts");
         if (setting == Settings.HIDE_PROFILE_NOTES) return L10n.t("Hide profile notes");
+        if (setting == Settings.HIDE_PROFILE_GIFTS) return L10n.t("Hide the gift button on profiles");
+        if (setting == Settings.HIDE_PROFILE_MESSAGE) return L10n.t("Hide Message on profiles");
+        if (setting == Settings.HIDE_PROFILE_ADD_FRIEND) return L10n.t("Hide Add friend on profiles");
+        if (setting == Settings.HIDE_PROFILE_FOLLOW) return L10n.t("Hide Follow on profiles and Pages");
+        if (setting == Settings.HIDE_PROFILE_MENU_VERIFIED) return L10n.t("Hide Meta Verified in your profile menu");
+        if (setting == Settings.HIDE_PROFILE_MENU_PROFESSIONAL) return L10n.t("Hide professional mode in your profile menu");
         if (setting == Settings.LOCAL_PROFILE_COUNTS) return L10n.t("Local profile counts");
+        if (setting == Settings.FRIEND_LIST_WATCH) return L10n.t("Keep track of your friends list");
         if (setting == Settings.POST_SAVE_BUTTON) return L10n.t("Save button under posts");
         if (setting == Settings.POST_DOWNLOAD_BUTTON) return L10n.t("Download button under posts");
         if (setting == Settings.HIDE_POST_LIKE_BUTTON) return L10n.t("Hide Like under posts");
@@ -31,12 +38,17 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_POST_REPOST_BUTTON) return L10n.t("Hide Repost under posts");
         if (setting == Settings.HIDE_POST_SHARE_BUTTON) return L10n.t("Hide Share under posts");
         if (setting == Settings.HIDE_POST_SEND_BUTTON) return L10n.t("Hide Send under posts");
+        if (setting == Settings.HIDE_POST_STARS_BUTTON) return L10n.t("Hide Stars and gifts under posts");
+        if (setting == Settings.HIDE_POST_SEND_MESSAGE) return L10n.t("Hide Send message under posts");
+        if (setting == Settings.HIDE_POST_SAVE_BUTTON) return L10n.t("Hide Save under posts");
+        if (setting == Settings.IGNORE_POST_ROW_TAPS) return L10n.t("Ignore taps beside the buttons");
         if (setting == Settings.HIDE_AFFILIATE_LINKS) return L10n.t("Hide affiliate product links");
         if (setting == Settings.HIDE_COMMISSION_LABEL) return L10n.t("Hide the Commission eligible label");
         if (setting == Settings.HIDE_SUGGESTED_POSTS) return L10n.t("Hide page suggestions and Facebook's own promos");
         if (setting == Settings.HIDE_SUGGESTED_FOR_YOU) return L10n.t("Hide \"Suggested for you\" posts");
         if (setting == Settings.HIDE_PEOPLE_YOU_MAY_KNOW) return L10n.t("Hide \"People you may know\"");
         if (setting == Settings.HIDE_SUGGESTED_GROUPS) return L10n.t("Hide suggested groups");
+        if (setting == Settings.HIDE_GROUPS_DISCOVER) return L10n.t("Hide suggested groups in Discover");
         if (setting == Settings.HIDE_GROUP_POSTS_NOT_JOINED) return L10n.t("Hide posts from groups you're not in");
         if (setting == Settings.HIDE_GROUP_POSTS) return L10n.t("Hide all group posts");
         if (setting == Settings.HIDE_STORIES_YOU_MIGHT_LIKE) return L10n.t("Hide \"Stories you might like\"");
@@ -48,6 +60,9 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_FIND_FRIENDS_CARD) return L10n.t("Hide the Find friends card");
         if (setting == Settings.HIDE_SEARCH_FOR_YOU) return L10n.t("Hide For you in search");
         if (setting == Settings.HIDE_SEARCH_PEOPLE_YOU_MAY_KNOW) return L10n.t("Hide \"People you may know\" in search");
+        if (setting == Settings.HIDE_FRIENDS_TAB_PEOPLE_YOU_MAY_KNOW) {
+            return L10n.t("Hide \"People you may know\" in the Friends tab");
+        }
         if (setting == Settings.HIDE_TOP_STORIES_TRAY) return L10n.t("Hide the Stories tray");
         if (setting == Settings.HIDE_STORIES_BETWEEN_POSTS) return L10n.t("Hide Stories between posts");
         if (setting == Settings.HIDE_HOME_COMPOSER) return L10n.t("Hide the composer row");
@@ -60,8 +75,11 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_POST_COUNTS) return L10n.t("Hide counts on posts");
         if (setting == Settings.HIDE_POST_REACTIONS) return L10n.t("Hide the reaction preview on posts");
         if (setting == Settings.HIDE_COMMENT_REACTIONS) return L10n.t("Hide the reaction preview on comments");
+        if (setting == Settings.HIDE_COMMENT_REACTION_COUNTS) return L10n.t("Hide reaction counts on comments");
+        if (setting == Settings.REACTIONS_ON_LIKE_BUTTON) return L10n.t("Show reactions on the Like button");
         if (setting == Settings.HIDE_REACTION_BUBBLES) return L10n.t("Hide friends' reactions on photos and videos");
         if (setting == Settings.HIDE_REACTOR_NAMES) return L10n.t("Hide who reacted under posts");
+        if (setting == Settings.SHOW_POST_COMMENT_BUTTON) return L10n.t("Show Comment on posts with comments off");
         if (setting == Settings.HIDE_FEED_PROFILE_PICTURES) return L10n.t("Hide profile pictures on posts");
         if (setting == Settings.HIDE_COMMENT_PROFILE_PICTURES) return L10n.t("Hide profile pictures in comments");
         if (setting == Settings.HIDE_SEEN_POSTS) return L10n.t("Hide posts you've already seen");
@@ -121,6 +139,7 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_STORY_PROMPTS) return L10n.t("Hide story prompts");
         if (setting == Settings.HIDE_CREATE_STORY) return L10n.t("Hide Create story");
         if (setting == Settings.HIDE_PAGE_STORIES) return L10n.t("Hide stories from Pages");
+        if (setting == Settings.HIDE_PEOPLE_STORIES) return L10n.t("Hide stories from people");
         if (setting == Settings.HIDE_SEEN_STORIES) return L10n.t("Hide seen stories");
         if (setting == Settings.SEEN_STORIES_LAST) return L10n.t("Move seen stories to the end");
         if (setting == Settings.SHOW_ONLY_WATCHED_STORIES) return L10n.t("Show only watched stories");
@@ -137,9 +156,13 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_STORY_CREDITS) return L10n.t("Hide song and effect credits");
         if (setting == Settings.HIDE_STORY_REPLY_SUGGESTIONS) return L10n.t("Hide reply suggestions");
         if (setting == Settings.HIDE_STORY_SUBSCRIBE) return L10n.t("Hide the Subscribe button");
+        if (setting == Settings.HIDE_STORY_FOLLOW) return L10n.t("Hide the Follow button");
+        if (setting == Settings.HIDE_STORY_UP_NEXT) return L10n.t("Hide the Up next card");
+        if (setting == Settings.HIDE_STORY_REPLY_BAR) return L10n.t("Hide the reply bar");
         if (setting == Settings.HIDE_STORY_CREATE_CARDS) return L10n.t("Hide create story cards");
         if (setting == Settings.STORY_PROGRESS_BAR) return L10n.t("Progress bar at the bottom");
         if (setting == Settings.STORY_FLAT_SLIDE) return L10n.t("Plain slide between people");
+        if (setting == Settings.SHOW_STORY_TIME) return L10n.t("Show the time on every story");
         if (setting == Settings.HIDE_FEED_STORY_RINGS) return L10n.t("Hide rings in the feed");
         if (setting == Settings.HIDE_COMMENT_STORY_RINGS) return L10n.t("Hide rings in comments");
         if (setting == Settings.HIDE_PROFILE_STORY_RINGS) return L10n.t("Hide rings on profiles");
@@ -154,10 +177,20 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_META_AI_SUMMARIES) return L10n.t("Hide Meta AI comment summaries");
         if (setting == Settings.LIKE_ONLY) return L10n.t("Like only");
         if (setting == Settings.HIDE_COMMENT_GIF_STICKER_BUTTONS) return L10n.t("Hide GIF and sticker buttons");
+        if (setting == Settings.PLAIN_COMMENT_EMOJI) return L10n.t("Plain emoji in comments");
+        if (setting == Settings.HIDE_COMMENT_STICKERS) return L10n.t("Hide stickers in comments");
         if (setting == Settings.HIDE_COMMENT_EMOJI_ROW) return L10n.t("Hide the emoji row on comments");
+        if (setting == Settings.HIDE_HELD_COMMENT_REACTIONS) return L10n.t("Hide reactions on a held comment");
+        if (setting == Settings.HIDE_HELD_COMMENT_REPLY) return L10n.t("Hide Reply on a held comment");
+        if (setting == Settings.HIDE_HELD_COMMENT_COPY) return L10n.t("Hide Copy on a held comment");
+        if (setting == Settings.HIDE_HELD_COMMENT_REPORT) return L10n.t("Hide Report on a held comment");
+        if (setting == Settings.HIDE_HELD_COMMENT_HIDE) return L10n.t("Hide the Hide comment option");
+        if (setting == Settings.KEEP_COMMENT_KEYBOARD_CLOSED) return L10n.t("Keep the keyboard closed when comments open");
+        if (setting == Settings.KEEP_COMMENTS_CLOSED_ON_TEXT_TAP) return L10n.t("Post text doesn't open comments");
         if (setting == Settings.HIDE_COMMENT_BOX_LINE) return L10n.t("Hide the line over the comment box");
         if (setting == Settings.HIDE_COMMENT_BOX) return L10n.t("Hide the comment box");
         if (setting == Settings.HIDE_VIDEO_COMMENT_COMPOSER) return L10n.t("Hide the video comment box");
+        if (setting == Settings.HIDE_LIVE_COMMENT_BAR) return L10n.t("Hide the live video comment bar");
         if (setting == Settings.OPEN_REPLY_THREADS) return L10n.t("Open every reply thread");
         if (setting == Settings.LOAD_WHOLE_REPLY_THREADS) return L10n.t("Load whole reply threads");
         if (setting == Settings.HIDE_REPLIES_BUTTON) return L10n.t("Hide replies button");
@@ -215,6 +248,7 @@ final class SwitchLabels {
         if (setting == Settings.FOLLOWED_REELS_ONLY) return L10n.t("Only reels from accounts I follow");
         if (setting == Settings.REEL_CLEAN_MODE) return L10n.t("Always use Clean mode");
         if (setting == Settings.REEL_CLEAN_BUTTON) return L10n.t("Clean mode button on reels");
+        if (setting == Settings.REEL_CLEAN_EXIT_FAINT) return L10n.t("Faint Clean mode button");
         if (setting == Settings.PLAY_REELS_ONCE) return L10n.t("Play reels once");
         if (setting == Settings.ORIGINAL_AUDIO) return L10n.t("Keep the original audio");
         if (setting == Settings.HIDE_REEL_SEARCH_PILL) return L10n.t("Hide the search pill on reels");
@@ -222,6 +256,7 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_REELS_TAB_TITLE) return L10n.t("Hide the Reels title");
         if (setting == Settings.HIDE_VIEWER_BACK_BUTTON) return L10n.t("Hide Back on opened videos");
         if (setting == Settings.BURN_IN_STAY_DIM) return L10n.t("Stay dim when I tap");
+        if (setting == Settings.BURN_IN_TAP_BACK) return L10n.t("Tap the video to bring them back");
         if (setting == Settings.BURN_IN_FADE) return L10n.t("Smooth fade");
         if (setting == Settings.GRAY_REELS) return L10n.t("Show Reels in gray");
         if (setting == Settings.REELS_MINUTES) return L10n.t("Show time in Reels");
@@ -233,11 +268,15 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_REEL_REPOST_BUTTON) return L10n.t("Hide Repost on reels");
         if (setting == Settings.HIDE_REEL_SHARE_BUTTON) return L10n.t("Hide Share on reels");
         if (setting == Settings.SHOW_REEL_COMMENT_BUTTON) return L10n.t("Show Comment when comments are off");
+        if (setting == Settings.LONG_VIDEO_BUTTONS) return L10n.t("Side buttons on long videos");
         if (setting == Settings.SHOW_REEL_POST_DATE) return L10n.t("Show the post date on reels");
+        if (setting == Settings.REEL_POST_DATE_AFTER_CAPTION) return L10n.t("Post date after the caption");
         if (setting == Settings.HIDE_REEL_NEW_FOR_YOU) return L10n.t("Hide New for you on reels");
         if (setting == Settings.HIDE_REEL_SOUND_BUTTON) return L10n.t("Hide the speaker button on reels");
         if (setting == Settings.REEL_SPEAKER_ABOVE_MENU) return L10n.t("Move the speaker above the three dots");
         if (setting == Settings.HIDE_REEL_AUDIO_LINE) return L10n.t("Hide the audio line on reels");
+        if (setting == Settings.HIDE_REEL_AI_LABEL) return L10n.t("Hide the AI content label on reels");
+        if (setting == Settings.HIDE_REEL_HASHTAGS) return L10n.t("Hide hashtags in reel captions");
         if (setting == Settings.HIDE_SLOW_CONNECTION_MESSAGE) return L10n.t("Hide the slow connection message");
         if (setting == Settings.HIDE_UP_NEXT) return L10n.t("Hide Up next on videos");
         if (setting == Settings.HIDE_REEL_FULLSCREEN_PILL) return L10n.t("Hide the Fullscreen button");
@@ -249,12 +288,17 @@ final class SwitchLabels {
         if (setting == Settings.SAVED_VIDEOS_IN_PLAYER) return L10n.t("Open saved videos in the video player");
         if (setting == Settings.SAVED_VIDEOS_IN_ORDER) return L10n.t("Play saved videos in a row");
         if (setting == Settings.SAVED_VIDEOS_STAY_ON_END) return L10n.t("Stay on a saved video when it ends");
+        if (setting == Settings.SAVED_POSTS_IN_ROW) return L10n.t("Show saved posts in the row");
+        if (setting == Settings.FEED_REELS_ROW_IN_ORDER) return L10n.t("Play the feed's Reels row in order");
         if (setting == Settings.SKIP_STILL_WATCHING) return L10n.t("Skip \"Are you still watching?\"");
         if (setting == Settings.FILL_REELS) return L10n.t("Fill the screen with reels");
+        if (setting == Settings.FILL_EVERY_REEL) return L10n.t("Fill every reel");
         if (setting == Settings.PLAY_FEED_REELS_WHOLE) return L10n.t("Play whole reels in the feed's Reels row");
+        if (setting == Settings.UNCROPPED_FEED_REELS) return L10n.t("Show feed reels uncropped");
         if (setting == Settings.DONT_SEND_REEL_WATCH_HISTORY) return L10n.t("Don't send reel watch history");
         if (setting == Settings.NEWEST_REELS_FIRST) return L10n.t("Sort loaded reels");
         if (setting == Settings.PROFILE_REELS_MOST_VIEWED) return L10n.t("Most viewed on profile Reels");
+        if (setting == Settings.PROFILE_REELS_SORT_BUTTONS) return L10n.t("Sort buttons on profile Reels");
         if (setting == Settings.HOLD_ANALYTICS_UPLOADS) return L10n.t("Hold back analytics uploads");
         if (setting == Settings.HOLD_CAMERA_ROLL_PROCESSING) return L10n.t("Hold back camera roll processing");
         if (setting == Settings.ALLOW_SCREENSHOTS) return L10n.t("Allow screenshots");
@@ -262,8 +306,6 @@ final class SwitchLabels {
         if (setting == Settings.HIDE_DATA_MODE_BANNER) return L10n.t("Hide the Data mode banner");
         if (setting == Settings.HIDE_FREE_MODE_BANNER) return L10n.t("Hide the Free mode banner");
         if (setting == Settings.TURN_OFF_SCREEN_TRANSITIONS) return L10n.t("Turn off screen transitions");
-        if (setting == Settings.UNLOCK_APP_ICONS) return L10n.t("Unlock app icons");
-        if (setting == Settings.USE_APP_ICON_IN_HEADER) return L10n.t("Use the icon at the top of Home");
         if (setting == Settings.BLOCK_SCREENSHOT_DETECTION) return L10n.t("Block screenshot detection");
         if (setting == Settings.SKIP_LOCATION_PROMPTS) return L10n.t("Skip location prompts");
         if (setting == Settings.HIDE_CHAT_TYPING) return L10n.t("Hide typing in chats");
@@ -276,6 +318,7 @@ final class SwitchLabels {
         if (setting == Settings.ASK_BEFORE_LIKING_COMMENTS) return L10n.t("Ask before liking a comment");
         if (setting == Settings.ASK_BEFORE_FOLLOWING_POSTS) return L10n.t("Ask before following from a post");
         if (setting == Settings.ASK_BEFORE_FOLLOWING_REELS) return L10n.t("Ask before following from a reel");
+        if (setting == Settings.ASK_BEFORE_FOLLOWING_PROFILES) return L10n.t("Ask before adding or following from a profile");
         if (setting == Settings.ASK_BEFORE_REACTING_TO_STORIES) return L10n.t("Ask before reacting to a story");
         if (setting == Settings.DOUBLE_TAP_SKIP) return L10n.t("Double tap to skip");
         if (setting == Settings.HIDE_SKIP_SECONDS) return L10n.t("Hide the skip seconds");
@@ -292,6 +335,7 @@ final class SwitchLabels {
         if (setting == Settings.SPEED_ON_REPLAYS) return L10n.t("Speed on finished live videos");
         if (setting == Settings.POST_MENU_SPEED) return L10n.t("Playback speed in the post menu");
         if (setting == Settings.POST_MENU_SPEED_ON_TOP) return L10n.t("Playback speed on the menu's first page");
+        if (setting == Settings.FULL_POST_MENU) return L10n.t("Open the full post menu");
         if (setting == Settings.HOLD_REEL_FOR_2X) return L10n.t("Hold a reel for 2x");
         if (setting == Settings.HOLD_REEL_RIGHT_EDGE) return L10n.t("Only on the right edge");
         if (setting == Settings.HOLD_FEED_VIDEO_FOR_2X) return L10n.t("Hold a feed video for 2x");
@@ -313,16 +357,19 @@ final class SwitchLabels {
         if (setting == Settings.FEED_VIDEO_SEEK_BAR_LOWER) return L10n.t("Lower the seek bar and speaker");
         if (setting == Settings.FEED_VIDEO_SEEK_BAR_EDGE) return L10n.t("Seek bar on the bottom edge");
         if (setting == Settings.FEED_VIDEO_SEEK_BAR_THIN) return L10n.t("Thin line seek bar");
+        if (setting == Settings.FEED_VIDEO_SEEK_BAR_FLAT_DRAG) return L10n.t("Drag along the bottom edge");
         if (setting == Settings.FEED_VIDEO_FULL_PLAYER_BUTTON) return L10n.t("Full player button on feed videos");
         if (setting == Settings.FEED_VIDEO_FULL_PLAYER_CORNER) return L10n.t("Full player button by the speaker");
         if (setting == Settings.FEED_VIDEO_SKIP_BUTTONS) return L10n.t("Skip buttons on feed videos");
         if (setting == Settings.FEED_VIDEO_DOUBLE_TAP_SKIP) return L10n.t("Double tap to skip on feed videos");
+        if (setting == Settings.FEED_VIDEO_TAP_SHOWS_PAUSE) return L10n.t("Tap shows a pause button on feed videos");
         if (setting == Settings.FEED_VIDEO_SPEED_BUTTON) return L10n.t("Speed button on feed videos");
         if (setting == Settings.FEED_VIDEO_SEEK_BAR_TIMES) return L10n.t("Times on the seek bar");
         if (setting == Settings.FEED_VIDEO_SEEK_BAR_LENGTH) return L10n.t("Full length on the seek bar");
         if (setting == Settings.CENTER_FULL_SCREEN_VIDEOS) return L10n.t("Open full screen videos centered");
         if (setting == Settings.STORY_SEEK_BAR) return L10n.t("Seek bar on stories");
         if (setting == Settings.STORY_SEEK_BAR_FADE) return L10n.t("Fade the story seek bar");
+        if (setting == Settings.STORY_SEEK_BAR_TIMES) return L10n.t("Times on the story seek bar");
         if (setting == Settings.RESUME_LONG_VIDEOS) return L10n.t("Resume long videos");
         if (setting == Settings.RECENTLY_WATCHED) return L10n.t("Remember what you watch");
         if (setting == Settings.RECENTLY_WATCHED_MENU_ROW) return L10n.t("Recently watched in the Menu");
@@ -331,7 +378,9 @@ final class SwitchLabels {
         if (setting == Settings.PICTURE_IN_PICTURE) return L10n.t("Picture-in-picture");
         if (setting == Settings.PICTURE_IN_PICTURE_FROM_MENU) return L10n.t("Only from a reel's More menu");
         if (setting == Settings.PICTURE_IN_PICTURE_BUTTON) return L10n.t("Picture-in-picture button");
+        if (setting == Settings.NEXT_REEL_IN_WINDOW) return L10n.t("Next reel in the window");
         if (setting == Settings.KEEP_PLAYING_IN_BACKGROUND) return L10n.t("Keep playing in the background");
+        if (setting == Settings.NEXT_REEL_IN_BACKGROUND) return L10n.t("Next reel in the background");
         if (setting == Settings.BACKGROUND_PLAY_BUTTON) return L10n.t("Background play button in the window");
         if (setting == Settings.TURN_OFF_HDR_BRIGHTNESS) return L10n.t("Turn off HDR brightness");
         if (setting == Settings.PREFER_SDR_RENDITIONS) return L10n.t("Play SDR versions of HDR videos");
@@ -350,6 +399,7 @@ final class SwitchLabels {
         if (setting == Settings.POST_MENU_PHOTO_SAVE) return L10n.t("Save photo in post menus");
         if (setting == Settings.POST_MENU_PHOTO_SEARCH) return L10n.t("Search photo in post menus");
         if (setting == Settings.MARKETPLACE_PHOTO_SAVE) return L10n.t("Long press to save Marketplace photos");
+        if (setting == Settings.SAVE_FILES_TO_DOWNLOADS) return L10n.t("Save files to Downloads");
         if (setting == Settings.OPEN_IN_ANOTHER_APP) return L10n.t("Open videos in another app");
         if (setting == Settings.POST_MENU_DOWNLOAD_FIRST) return L10n.t("Download first in post menus");
         if (setting == Settings.DOWNLOAD_COMPATIBLE) return L10n.t("Save videos other apps can open");
@@ -364,6 +414,7 @@ final class SwitchLabels {
         if (setting == Settings.OPEN_MESSENGER_APP) return L10n.t("Open the Messenger app");
         if (setting == Settings.LEAVE_CALLS_AND_CHATS_TO_MESSENGER) return L10n.t("Leave calls and chats to Messenger");
         if (setting == Settings.OPEN_CHATS_IN_MESSENGER) return L10n.t("Open chats in Messenger");
+        if (setting == Settings.SHARE_TO_CHATS) return L10n.t("Share to Facebook chats");
         if (setting == Settings.SAVED_SHORTCUT) return L10n.t("Saved shortcut");
         if (setting == Settings.WATCH_HISTORY_SHORTCUT) return L10n.t("Watch history shortcut");
         if (setting == Settings.FREE_STUFF_SHORTCUT) return L10n.t("Free stuff shortcut");
@@ -397,7 +448,9 @@ final class SwitchLabels {
         if (setting == Settings.DONT_SAVE_SEARCH_HISTORY) return L10n.t("Don't save search history");
         if (setting == Settings.SEARCH_DATE_RANGE) return L10n.t("Search date range");
         if (setting == Settings.SEARCH_POSTS_TAB) return L10n.t("Show Posts in search");
+        if (setting == Settings.SEARCH_VIDEOS_TAB) return L10n.t("Show Videos in search");
         if (setting == Settings.SEARCH_SAVED_BUTTON) return L10n.t("Saved button in search");
+        if (setting == Settings.SEARCH_INSIDE_PROFILES) return L10n.t("Search inside profiles and Pages");
         if (setting == Settings.HIDE_SPONSORED_SEARCH_RESULTS) return L10n.t("Hide sponsored search results");
         if (setting == Settings.HIDE_SPONSORED_MARKETPLACE_LISTINGS) return L10n.t("Hide sponsored Marketplace listings");
         if (setting == Settings.MARKETPLACE_ADVANCED_SEARCH) return L10n.t("Advanced Marketplace search");
@@ -437,8 +490,11 @@ final class SwitchLabels {
         if (setting == Settings.PHONE_LAYOUT_ON_BIG_SCREENS) return L10n.t("Phone layout on big screens");
         if (setting == Settings.HIDE_REELS_TAB_BAR) return L10n.t("Hide the tab bar on the Reels tab");
         if (setting == Settings.HIDE_TAB_BAR_LINE) return L10n.t("Hide the line along the tab bar");
+        if (setting == Settings.TAB_BAR_IN_GROUPS) return L10n.t("Keep the tab bar in groups");
+        if (setting == Settings.PROFILE_TAB_ACTIVITY_LOG) return L10n.t("Hold the profile tab for Activity log");
         if (setting == Settings.TRANSLUCENT_BARS) return L10n.t("See-through bars");
         if (setting == Settings.ROUNDED_TAB_BAR) return L10n.t("Rounded tab bar");
+        if (setting == Settings.GLASS_TAB_BAR) return L10n.t("Glass tab bar");
         if (setting == Settings.HIDE_STATUS_BAR) return L10n.t("Hide the status bar");
         if (setting == Settings.CENTER_FEED_ON_BIG_SCREENS) return L10n.t("Center the feed on big screens");
         if (setting == Settings.LIGHT_REELS_TAB_BARS) return L10n.t("Light bars on the Reels tab");
@@ -451,6 +507,7 @@ final class SwitchLabels {
         if (setting == Settings.FORCE_DARK_MODE) return L10n.t("Force dark mode");
         if (setting == Settings.AMOLED_FLAT_CARDS) return L10n.t("Black cards");
         if (setting == Settings.AMOLED_FEED_GAPS) return L10n.t("Lines between posts");
+        if (setting == Settings.MATERIAL_YOU) return L10n.t("Material You theme");
         throw new IllegalArgumentException("No individual switch label: " + setting.key);
     }
 }

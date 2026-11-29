@@ -8,17 +8,23 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
+
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import app.morphe.extension.facebook.reels.ReelDeclutter;
 import app.morphe.extension.facebook.settings.FamilyNames;
 import app.morphe.extension.facebook.settings.Settings;
 import app.morphe.extension.shared.SettingsContextRule;
+import app.morphe.extension.shared.diagnostics.FeedFilterCounters;
 import app.morphe.extension.shared.diagnostics.HookStatus;
 import app.morphe.extension.shared.settings.HushfacebookPause;
 import app.morphe.extension.shared.settings.PauseForTests;
@@ -26,8 +32,8 @@ import app.morphe.extension.shared.settings.SettingReadsForTests;
 
 /**
  * The Shorts viewer a feed video opens in (#375): with Hide the video comment box on, the comment
- * bar its root renders is dropped, and only after a pick that came back with no bar does the seek bar
- * go down to the bottom, counted. Its list sizes the videos before any root has picked a bar, so with the switch on a video
+ * bar its root renders is dropped, and only after a pick that came back with no bar, with a full-screen
+ * player in front, does the seek bar go down to the bottom, counted. Its list sizes the videos before any root has picked a bar, so with the switch on a video
  * keeps its full height, counted, unless its viewer's root kept a bar, the reply bar under a reel
  * shared in a chat say, which keeps the band for that viewer alone. Off by default, under no other
  * switch, and Facebook's when paused, before the settings are ready, or when the switch can't be read.
@@ -46,10 +52,19 @@ public class VideoCommentBandTest {
     /** A viewer's config, the object its roots and its list are handed with each band height. */
     private final Object viewer = new Object();
 
+    /** The screen the Shorts viewer a reel from Home's shelf opens runs in. */
+    private static final String SHORTS_SCREEN = "com.facebook.katana.immersiveactivity.ImmersiveActivity";
+
+    /** The main screen, where the scroller a video tapped in Home opens runs. */
+    private static final String MAIN_SCREEN = "com.facebook.katana.LoginActivity";
+
     @Before
     public void start() {
         HookStatus.clear();
         CommentSheetOptions.pickingShortsBar();
+        CommentSheetOptions.inFront(SHORTS_SCREEN);
+        // With Up next showing, the band is the pill's (theUpNextPillKeepsTheBand).
+        Settings.HIDE_UP_NEXT.save(true);
     }
 
     @After
@@ -58,8 +73,15 @@ public class VideoCommentBandTest {
         Settings.LIKE_ONLY.resetToDefault();
         Settings.HIDE_UP_NEXT.resetToDefault();
         Settings.HIDE_VIDEO_COMMENT_COMPOSER.resetToDefault();
+        Settings.KEEP_PROGRESS_BAR.resetToDefault();
+        Settings.KEEP_PROGRESS_BAR_TIME.resetToDefault();
         CommentSheetOptions.pickingShortsBar();
+        CommentSheetOptions.inFront(null);
+        CommentSheetOptions.UpNextSeen.AT.resetToDefault();
+        CommentSheetOptions.upNextPillHookForTests = null;
+        CommentSheetOptions.nowForTests = null;
         HookStatus.clear();
+        FeedFilterCounters.clear();
     }
 
     private static String statusLine() {
@@ -120,12 +142,12 @@ public class VideoCommentBandTest {
         CommentSheetOptions.keptShortsBar(BAR, viewer);
         assertEquals("the seek bar went under another bar", BAND, seekBar());
         assertEquals("another bar lost its band", BAND, video(viewer));
-        // A pick of no bar at all gives the video its full height too, so the seek bar goes down with
-        // it instead of staying where the caption now ends (the feed reel scroller's overlap).
+        // A pick of no bar at all gives the video its full height too, but the seek bar keeps
+        // Facebook's band: the scroller a video tapped in Home opens has no bar of its own, and on 588
+        // its caption stays put, so a lower seek bar went under Up next and the gesture strip (#552).
         CommentSheetOptions.pickingShortsBar();
         CommentSheetOptions.keptShortsBar(null, viewer);
-        assertEquals("a pick of no bar left the seek bar over the caption",
-                CommentSheetOptions.NO_BAR_SEEK_BAR_DP, seekBar());
+        assertEquals("a pick of no bar of its own took the seek bar down", BAND, seekBar());
         assertEquals("a pick of no bar kept the video's band", 0, video(viewer));
         CommentSheetOptions.pickingShortsBar();
         assertEquals("the next render started with the seek bar down", BAND, seekBar());
@@ -164,6 +186,133 @@ public class VideoCommentBandTest {
         render.join();
         assertEquals("a drop on one thread moved another thread's seek bar", BAND, answer[0]);
         assertEquals(CommentSheetOptions.NO_BAR_SEEK_BAR_DP, seekBar());
+    }
+
+    /**
+     * The scroller a video tapped in Home opens drops a reel's comment bar too, and its video takes
+     * the band, but its caption stays put, so its seek bar keeps Facebook's band (#552). Only with a
+     * full-screen player in front does a drop take the seek bar down, and the watcher keeps track of
+     * which screen that is.
+     */
+    @Test
+    public void theHomeScrollersSeekBarKeepsItsBandWhenItsBarGoes() {
+        Settings.HIDE_VIDEO_COMMENT_COMPOSER.save(true);
+        CommentSheetOptions.inFront(MAIN_SCREEN);
+        assertTrue("the scroller kept its comment bar", render(viewer));
+        assertEquals("the scroller's video kept the band", 0, video(viewer));
+        assertEquals("the scroller's seek bar went down under Up next", BAND, seekBar());
+        CommentSheetOptions.inFront(null);
+        assertEquals("the seek bar went down with no screen known", BAND, seekBar());
+        CommentSheetOptions.inFront("com.facebook.katana.immersiveactivity.ImmersivePortraitActivity");
+        assertEquals("the portrait player's seek bar stayed over the caption",
+                CommentSheetOptions.NO_BAR_SEEK_BAR_DP, seekBar());
+
+        CommentSheetOptions.watch(RuntimeEnvironment.getApplication());
+        Robolectric.buildActivity(Activity.class).setup();
+        assertEquals("another screen coming to the front left the seek bar down", BAND, seekBar());
+        assertFalse("a plain screen in front was taken for a player", CommentSheetOptions.shortsScreenInFront());
+    }
+
+    /**
+     * In the Shorts viewer Facebook lays the UP NEXT pill over the comment bar, in its band, so while
+     * Hide Up next is off the band stays Facebook's when the bar goes: the video, its caption and its
+     * seek bar stay put, and the pill sits where the bar was, not over a lowered seek bar (#552). The
+     * scroller's caption never comes down, so its video takes the band there all the same. This is a
+     * build that can't see the pill; one that can keeps the band only where it shows
+     * (theBandStaysForUpNextOnlyWhereThePillShows).
+     */
+    @Test
+    public void theUpNextPillKeepsTheBand() {
+        Settings.HIDE_VIDEO_COMMENT_COMPOSER.save(true);
+        Settings.HIDE_UP_NEXT.save(false);
+        assertTrue("the bar stayed with Up next showing", render(viewer));
+        assertEquals("the video took Up next's band", BAND, video(viewer));
+        assertEquals("the seek bar went under Up next", BAND, seekBar());
+        CommentSheetOptions.inFront(MAIN_SCREEN);
+        assertEquals("the scroller's video kept the band", 0, video(viewer));
+        assertEquals(BAND, seekBar());
+
+        CommentSheetOptions.inFront(SHORTS_SCREEN);
+        Settings.HIDE_UP_NEXT.save(true);
+        assertEquals("with Up next hidden the video kept the band", 0, video(viewer));
+        assertEquals("with Up next hidden the seek bar stayed over the caption",
+                CommentSheetOptions.NO_BAR_SEEK_BAR_DP, seekBar());
+    }
+
+    /**
+     * Not every account gets the UP NEXT pill, and a band kept for one that never shows left the
+     * seek bar over an empty strip (#585). With the pill's hook in the build the band stays only once
+     * Facebook has shown the pill in the Shorts viewer, for two weeks after the last one, and a pill
+     * Hide Up next hides, one shown over another screen, or the 2x speed pill says nothing.
+     */
+    @Test
+    public void theBandStaysForUpNextOnlyWhereThePillShows() {
+        final int peek = 1;
+        final int next = 2;
+        CommentSheetOptions.upNextPillHookForTests = true;
+        CommentSheetOptions.nowForTests = 1_000_000L;
+        Settings.HIDE_VIDEO_COMMENT_COMPOSER.save(true);
+        Settings.HIDE_UP_NEXT.save(false);
+        assertTrue(render(viewer));
+        assertEquals("the video kept a band for a pill that never showed", 0, video(viewer));
+        assertEquals("the seek bar stayed over an empty band", CommentSheetOptions.NO_BAR_SEEK_BAR_DP, seekBar());
+
+        assertFalse(ReelDeclutter.hideUpNextPill(null, 3, peek, next));
+        CommentSheetOptions.inFront(MAIN_SCREEN);
+        assertFalse(ReelDeclutter.hideUpNextPill(null, peek, peek, next));
+        CommentSheetOptions.inFront(SHORTS_SCREEN);
+        assertEquals("the 2x speed pill or an Up next pill over the main screen kept the band", 0, video(viewer));
+
+        assertFalse("Up next was hidden with its switch off", ReelDeclutter.hideUpNextPill(null, next, peek, next));
+        assertEquals("the pill shown in the Shorts viewer left the video its band", BAND, video(viewer));
+        assertEquals("the seek bar went under the pill", BAND, seekBar());
+
+        CommentSheetOptions.nowForTests = 1_000_000L + CommentSheetOptions.UP_NEXT_REMEMBERED_MS - 1;
+        assertEquals("the band went before two weeks were up", BAND, video(viewer));
+        CommentSheetOptions.nowForTests = 1_000_000L + CommentSheetOptions.UP_NEXT_REMEMBERED_MS;
+        assertEquals("a pill not seen for two weeks kept the band", 0, video(viewer));
+        assertFalse(ReelDeclutter.hideUpNextPill(null, peek, peek, next));
+        assertEquals("a pill seen again left the video its band", BAND, video(viewer));
+
+        long noted = CommentSheetOptions.UpNextSeen.AT.get();
+        CommentSheetOptions.nowForTests = noted + CommentSheetOptions.UP_NEXT_NOTED_EVERY_MS - 1;
+        ReelDeclutter.hideUpNextPill(null, peek, peek, next);
+        assertEquals("a pill seen again within the minute was written down", noted, (long) CommentSheetOptions.UpNextSeen.AT.get());
+
+        CommentSheetOptions.UpNextSeen.AT.resetToDefault();
+        Settings.HIDE_UP_NEXT.save(true);
+        assertTrue("Hide Up next showed the pill", ReelDeclutter.hideUpNextPill(null, peek, peek, next));
+        Settings.HIDE_UP_NEXT.save(false);
+        assertEquals("a hidden pill kept the band", 0, video(viewer));
+
+        CommentSheetOptions.upNextPillHookForTests = false;
+        assertEquals("a build that can't see the pill gave its band away", BAND, video(viewer));
+        assertEquals(BAND, seekBar());
+    }
+
+    @Test
+    public void aReelsTimeKeepsPartOfTheBandForTheCaption() {
+        Settings.HIDE_VIDEO_COMMENT_COMPOSER.save(true);
+        Settings.KEEP_PROGRESS_BAR.save(true);
+        assertTrue(render(viewer));
+        int kept = BAND - CommentSheetOptions.TIME_ROOM_BAND_TAKEN_DP;
+        assertEquals("the video stopped short of the seek bar's band by the gap", kept + CommentSheetOptions.TIME_ROOM_GAP_DP,
+                video(viewer));
+        assertEquals("the seek bar kept 32 dp, off the gesture handle", 32, seekBar());
+        assertEquals("the video never kept more than Facebook's band", 10, CommentSheetOptions.timeRoomVideoBand(10));
+        assertTrue(statusLine().contains(CommentSheetOptions.TIME_ROOM));
+        assertEquals("a band too small to share went down to the no-bar seek bar",
+                CommentSheetOptions.NO_BAR_SEEK_BAR_DP, CommentSheetOptions.timeRoomBand(20));
+
+        Settings.KEEP_PROGRESS_BAR_TIME.save(false);
+        assertEquals("with the time shown only in a drag the video took the band", 0, video(viewer));
+        assertEquals(CommentSheetOptions.NO_BAR_SEEK_BAR_DP, seekBar());
+        Settings.KEEP_PROGRESS_BAR_TIME.save(true);
+        CommentSheetOptions.inFront(MAIN_SCREEN);
+        assertEquals("the scroller's caption stays put, so its video took the band", 0, video(viewer));
+        CommentSheetOptions.inFront(SHORTS_SCREEN);
+        Settings.HIDE_UP_NEXT.save(false);
+        assertEquals("Up next kept its band", BAND, video(viewer));
     }
 
     /** The full-screen video viewer's own comment bar hook doesn't move the Shorts viewer's seek bar. */

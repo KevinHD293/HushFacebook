@@ -157,6 +157,7 @@ public class FeedVideoControlsTest {
 
     @After public void restore() {
         FeedVideoControls.reset();
+        app.morphe.extension.facebook.comments.OpenSheets.reset();
         Settings.RESUME_LONG_VIDEOS.resetToDefault();
         ResumePlaybackForTests.forget();
         Settings.INLINE_FEED_VIDEO_CONTROLS.resetToDefault();
@@ -166,8 +167,10 @@ public class FeedVideoControlsTest {
         Settings.FEED_VIDEO_SEEK_BAR_LOWER.resetToDefault();
         Settings.FEED_VIDEO_SEEK_BAR_EDGE.resetToDefault();
         Settings.FEED_VIDEO_SEEK_BAR_THIN.resetToDefault();
+        Settings.FEED_VIDEO_SEEK_BAR_FLAT_DRAG.resetToDefault();
         Settings.STORY_SEEK_BAR.resetToDefault();
         Settings.STORY_SEEK_BAR_FADE.resetToDefault();
+        Settings.STORY_SEEK_BAR_TIMES.resetToDefault();
         Settings.FEED_VIDEO_FULL_PLAYER_BUTTON.resetToDefault();
         Settings.FEED_VIDEO_FULL_PLAYER_CORNER.resetToDefault();
         Settings.FEED_VIDEO_SKIP_BUTTONS.resetToDefault();
@@ -805,6 +808,23 @@ public class FeedVideoControlsTest {
         tabs.setVisibility(View.GONE);
         refreshAfterLayout();
         assertNotNull(bar());
+    }
+
+    @Test public void anOpenCommentSheetTakesTheBarOffUntilItCloses() {
+        barOn();
+        FrameLayout sheet = new FrameLayout(activity);
+        app.morphe.extension.facebook.comments.OpenSheets.opened(sheet);
+        refreshAfterLayout();
+        assertNotNull("a sheet set up but not on screen yet", bar());
+        // Away from the bar's edge, so only the sheet being open can take the bar off (#535).
+        place(root, sheet, 0, 0, 1080, 100);
+        layout();
+        refreshAfterLayout();
+        assertNull("the sheet shows", bar());
+        assertNotNull("the buttons stay on the video", button());
+        sheet.setVisibility(View.GONE);
+        refreshAfterLayout();
+        assertNotNull("closed", bar());
     }
 
     @Test public void onlyWhatShowsAcrossTheEdgeCountsNotAFrameAroundIt() {
@@ -1447,10 +1467,13 @@ public class FeedVideoControlsTest {
         return texts;
     }
 
-    /** What [bar] draws: its rectangles, how many circles, and its text. */
+    /** What [bar] draws: its rectangles, its rounded ones, how many circles, and its text with where and how it's aligned. */
     private static final class Drawn {
         final List<android.graphics.RectF> rects = new ArrayList<>();
+        final List<android.graphics.RectF> pills = new ArrayList<>();
         final List<String> texts = new ArrayList<>();
+        final List<Float> textXs = new ArrayList<>();
+        final List<android.graphics.Paint.Align> aligns = new ArrayList<>();
         int circles;
     }
 
@@ -1460,13 +1483,20 @@ public class FeedVideoControlsTest {
             @Override public void drawRect(float left, float top, float right, float bottom, android.graphics.Paint paint) {
                 drawn.rects.add(new android.graphics.RectF(left, top, right, bottom));
             }
+            @Override public void drawRoundRect(android.graphics.RectF rect, float rx, float ry, android.graphics.Paint paint) {
+                drawn.pills.add(new android.graphics.RectF(rect));
+            }
             @Override public void drawCircle(float x, float y, float radius, android.graphics.Paint paint) { drawn.circles++; }
-            @Override public void drawText(String text, float x, float y, android.graphics.Paint paint) { drawn.texts.add(text); }
+            @Override public void drawText(String text, float x, float y, android.graphics.Paint paint) {
+                drawn.texts.add(text);
+                drawn.textXs.add(x);
+                drawn.aligns.add(paint.getTextAlign());
+            }
         });
         return drawn;
     }
 
-    @Test public void thinLineRunsFlushAlongTheBottomEdgeWithNoDotOrTimesUntilADrag() {
+    @Test public void thinLineRunsFlushAlongTheBottomEdgeWithNoDotUntilADrag() {
         View speaker = cornerButton(1040, 560, "Unmute sound");
         layout();
         barOn();
@@ -1481,7 +1511,7 @@ public class FeedVideoControlsTest {
         assertEquals("it runs the whole width, with no room kept for times", 0, bar.getPaddingLeft());
         assertEquals(0, bar.getPaddingRight());
         Drawn drawn = drawn(bar);
-        assertEquals("no times", new ArrayList<String>(), drawn.texts);
+        assertEquals("the times sit over its ends (#487)", java.util.Arrays.asList("0:15", "-0:45"), drawn.texts);
         assertEquals("no dot", 0, drawn.circles);
         List<android.graphics.RectF> line = new ArrayList<>();
         for (android.graphics.RectF rect : drawn.rects) {
@@ -1496,7 +1526,8 @@ public class FeedVideoControlsTest {
         touch(bar, MotionEvent.ACTION_DOWN, 540);
         drawn = drawn(bar);
         assertEquals("a drag shows the dot", 1, drawn.circles);
-        assertEquals("and where the let go lands", java.util.Arrays.asList("0:30"), drawn.texts);
+        assertEquals("the times follow it, and the pill says where the let go lands",
+                java.util.Arrays.asList("0:30", "-0:30", "0:30"), drawn.texts);
         touch(bar, MotionEvent.ACTION_UP, 540);
         assertEquals(java.util.Arrays.asList(30000), seeks);
         assertTrue("an ordinary video is never marked behind live", rewinds.isEmpty());
@@ -1506,6 +1537,99 @@ public class FeedVideoControlsTest {
         tick();
         assertTrue("off, the times come back", bar().getPaddingLeft() > 0);
         assertEquals(java.util.Arrays.asList("0:30", "-0:30"), drawnTexts(bar()));
+    }
+
+    @Test public void dragAlongTheBottomEdgeKeepsTheThinLineFlatWhileItsDragged() {
+        barOn();
+        save(Settings.FEED_VIDEO_SEEK_BAR_THIN, true);
+        save(Settings.FEED_VIDEO_SEEK_BAR_FLAT_DRAG, true);
+        tick();
+        refreshAfterLayout();
+        layout();
+        SeekBar bar = bar();
+        int bottom = on(player.view)[1] + 600;
+        assertEquals(bottom, on(bar)[1] + bar.getHeight());
+        touch(bar, MotionEvent.ACTION_DOWN, 270);
+        touch(bar, MotionEvent.ACTION_MOVE, 540);
+        refreshAfterLayout();
+        layout();
+        assertEquals("the bar doesn't rise for the drag (#539)", FeedVideoControls.BAR_DP, bar.getHeight());
+        assertEquals("and stays on the bottom edge", bottom, on(bar)[1] + bar.getHeight());
+        Drawn drawn = drawn(bar);
+        List<android.graphics.RectF> line = new ArrayList<>();
+        for (android.graphics.RectF rect : drawn.rects) {
+            if (rect.bottom == bar.getHeight()) line.add(rect);
+        }
+        assertEquals("the track and the part played, flush with the edge: " + drawn.rects, 2, line.size());
+        assertEquals("a little thicker than the idle line", FeedVideoControls.FLAT_DP, line.get(0).height(), 0f);
+        assertEquals("half way", 540f, line.get(1).right, 0f);
+        assertEquals("nothing else is drawn as a bar", 2, drawn.rects.size());
+        assertEquals("one dot", 1, drawn.circles);
+        assertEquals("the time in the middle, out of the whole", java.util.Arrays.asList("0:30 / 1:00"), drawn.texts);
+        touch(bar, MotionEvent.ACTION_UP, 540);
+        assertEquals(java.util.Arrays.asList(30000), seeks);
+
+        save(Settings.FEED_VIDEO_SEEK_BAR_TIMES, true);
+        tick();
+        touch(bar(), MotionEvent.ACTION_DOWN, 810);
+        assertEquals("with Times on the seek bar the ends already say it",
+                java.util.Arrays.asList("0:45", "-0:15"), drawn(bar()).texts);
+        touch(bar(), MotionEvent.ACTION_UP, 810);
+
+        save(Settings.FEED_VIDEO_SEEK_BAR_FLAT_DRAG, false);
+        tick();
+        touch(bar(), MotionEvent.ACTION_DOWN, 270);
+        refreshAfterLayout();
+        layout();
+        assertEquals("off, the drag rises as before", FeedVideoControls.BAR_DP + FeedVideoControls.TIME_DP, bar().getHeight());
+        touch(bar(), MotionEvent.ACTION_UP, 270);
+    }
+
+    @Test public void dragAlongTheBottomEdgeNeedsTheThinLine() {
+        barOn();
+        save(Settings.FEED_VIDEO_SEEK_BAR_EDGE, true);
+        save(Settings.FEED_VIDEO_SEEK_BAR_FLAT_DRAG, true);
+        tick();
+        refreshAfterLayout();
+        layout();
+        SeekBar bar = bar();
+        touch(bar, MotionEvent.ACTION_DOWN, 540);
+        refreshAfterLayout();
+        layout();
+        assertEquals("the full bar on the edge still rises for its time",
+                FeedVideoControls.BAR_DP + FeedVideoControls.TIME_DP, bar.getHeight());
+        assertEquals("with its time bubble", java.util.Arrays.asList("0:30"), drawn(bar).texts);
+        touch(bar, MotionEvent.ACTION_UP, 540);
+    }
+
+    @Test public void fullLengthReachesTheThinLineAboveItsRightEnd() {
+        barOn();
+        save(Settings.FEED_VIDEO_SEEK_BAR_THIN, true);
+        save(Settings.FEED_VIDEO_SEEK_BAR_LENGTH, true);
+        tick();
+        assertEquals("it needs Times on the seek bar", new ArrayList<String>(), drawnTexts(bar()));
+        save(Settings.FEED_VIDEO_SEEK_BAR_TIMES, true);
+        tick();
+        SeekBar bar = bar();
+        assertEquals("the line keeps the whole width", 0, bar.getPaddingLeft());
+        List<String> texts = new ArrayList<>();
+        List<float[]> spots = new ArrayList<>();
+        bar.draw(new Canvas(Bitmap.createBitmap(1080, bar.getHeight(), Bitmap.Config.ARGB_8888)) {
+            @Override public void drawText(String text, float x, float y, android.graphics.Paint paint) {
+                texts.add(text);
+                spots.add(new float[] {x, y + paint.descent(), paint.getTextAlign().ordinal()});
+            }
+        });
+        assertEquals("the whole length at the right end (#487)", java.util.Arrays.asList("0:15", "1:00"), texts);
+        float lineTop = bar.getHeight() - FeedVideoControls.THIN_DP;
+        for (float[] spot : spots) assertTrue("each sits above the line: " + spot[1], spot[1] < lineTop);
+        assertTrue("the time so far by the left end", spots.get(0)[0] < 20);
+        assertEquals(android.graphics.Paint.Align.LEFT.ordinal(), (int) spots.get(0)[2]);
+        assertTrue("the length by the right end", spots.get(1)[0] > 1060);
+        assertEquals(android.graphics.Paint.Align.RIGHT.ordinal(), (int) spots.get(1)[2]);
+        save(Settings.FEED_VIDEO_SEEK_BAR_LENGTH, false);
+        tick();
+        assertEquals("off, the time left", java.util.Arrays.asList("0:15", "-0:45"), drawnTexts(bar()));
     }
 
     @Test public void aLiveVideoGetsTheThinLineAndItsSeeksMarkThePlayerBehindLiveUntilALetGoAtTheEnd() {
@@ -2014,6 +2138,25 @@ public class FeedVideoControlsTest {
         assertFalse("and gets its spot back", FeedVideoControls.storyBarShowing());
     }
 
+    @Test public void aStoryWhosePlayerDrawsTwoSurfacesStillGetsItsBar() {
+        storyShows();
+        // A Page's video story whose player holds two surfaces, one across the card and a smaller
+        // one over it (#563).
+        FrameLayout video = (FrameLayout) player.view;
+        video.removeAllViews();
+        place(video, new TextureView(activity), 0, 0, 1080, 1800);
+        place(video, new TextureView(activity), 0, 596, 1080, 608);
+        layout();
+        storyBarOn();
+        SeekBar bar = bar();
+        assertNotNull("two surfaces in one story's player still make one story", bar);
+        assertEquals("Story position", bar.getContentDescription());
+        assertEquals(cardBottom(), on(bar)[1] + bar.getHeight());
+        player.position = 9000;
+        tick();
+        assertEquals(9000, bar.getProgress());
+    }
+
     @Test public void theStorySwitchLeavesFeedVideosAlone() {
         save(Settings.STORY_SEEK_BAR, true);
         player.length = 60000;
@@ -2060,6 +2203,56 @@ public class FeedVideoControlsTest {
         touch(bar, MotionEvent.ACTION_CANCEL, middle);
         assertTrue("a cancelled drag moves nothing", seeks.isEmpty());
         assertEquals("but the story plays on", java.util.Arrays.asList(false, true), commands);
+    }
+
+    /**
+     * #563: Facebook writes a Page's name along a story's bottom left, across the middle of the bar, and
+     * the white times drawn there ran into it (S22, Manorama News TV, 2026-11-29). They sit at the bar's
+     * right end now, on a dark pill so they read over whatever is under them.
+     */
+    @Test public void aStorysTimesSitAtTheBarsRightEndOnAPill() {
+        storyShows();
+        storyBarOn();
+        save(Settings.STORY_SEEK_BAR_TIMES, true);
+        tick();
+        SeekBar bar = bar();
+        float density = bar.getResources().getDisplayMetrics().density;
+        Drawn drawn = drawn(bar);
+        assertEquals(java.util.Arrays.asList("0:03 / 0:30"), drawn.texts);
+        assertEquals(android.graphics.Paint.Align.RIGHT, drawn.aligns.get(0));
+        float end = drawn.textXs.get(0);
+        assertTrue("ends near the bar's right end: " + end + " of " + bar.getWidth(),
+                end <= bar.getWidth() && end >= bar.getWidth() - 10 * density);
+        assertEquals("one pill behind it", 1, drawn.pills.size());
+        android.graphics.RectF pill = drawn.pills.get(0);
+        assertEquals(bar.getWidth(), pill.right, 0.5f);
+        assertTrue("the pill reaches past the time's end", pill.right > end);
+        assertTrue("and keeps to the right half: " + pill, pill.left > bar.getWidth() / 2f);
+    }
+
+    /** #563: the time so far and the story's length, as "0:03 / 0:15", on a story's bar. */
+    @Test public void aStorysBarShowsItsTimeAndLengthOnlyWithItsOwnSwitch() {
+        storyShows();
+        save(Settings.FEED_VIDEO_SEEK_BAR_TIMES, true);
+        storyBarOn();
+        assertTrue("the feed's times leave a story's bar alone", drawn(bar()).texts.isEmpty());
+        save(Settings.STORY_SEEK_BAR_TIMES, true);
+        tick();
+        assertEquals(java.util.Arrays.asList("0:03 / 0:30"), drawn(bar()).texts);
+        player.position = 9000;
+        tick();
+        assertEquals(java.util.Arrays.asList("0:09 / 0:30"), drawn(bar()).texts);
+        assertEquals("the line keeps its whole length", 0, bar().getPaddingLeft());
+        save(Settings.STORY_SEEK_BAR_TIMES, false);
+        tick();
+        assertTrue(drawn(bar()).texts.isEmpty());
+    }
+
+    @Test public void aStorysTimesNeedItsSeekBar() {
+        storyShows();
+        save(Settings.STORY_SEEK_BAR_TIMES, true);
+        layout();
+        assertNull("the times alone add no bar", bar());
     }
 
     @Test public void aStorysBarFadesOnlyWithItsOwnSwitch() {

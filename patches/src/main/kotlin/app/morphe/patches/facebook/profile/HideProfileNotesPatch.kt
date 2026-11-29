@@ -7,17 +7,19 @@ package app.morphe.patches.facebook.profile
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patches.facebook.feed.aidetected.EXTENSION_CLASSES
 import app.morphe.patches.facebook.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.facebook.misc.extension.enableStatus
 import app.morphe.patches.facebook.misc.extension.facebookExtensionPatch
+import app.morphe.patches.facebook.misc.extension.patchLog
 import app.morphe.patches.facebook.misc.extension.requireStatusMethod
 import app.morphe.patches.facebook.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.addInstructionsAtControlFlowLabel
 import app.morphe.util.classDefForEachReferencing
+import app.morphe.util.executeBytecode
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -52,27 +54,50 @@ internal val NODE_ACCESSORS = setOf(
  * Hides the note bubble on profile pictures. Facebook lays the top of a profile out with Bloks, and
  * the bubble is a Bloks node whose own attributes name the note actions. Every list of children
  * the node class hands out goes through the extension's ProfileNotes, which leaves those nodes out
- * while the switch is on.
+ * while the switch is on. A second switch leaves out the Send a gift button on other people's
+ * profiles the same way, a node whose own attributes name a gift (#576). Two more leave the Meta
+ * Verified offer and Turn on professional mode out of the native menu behind the three dots on your
+ * own profile, through the extension's ProfileMenu (#564). Three more leave out the Message, Add
+ * friend and Follow buttons at the top of profiles and Pages: the GraphQL attribute map builder
+ * hands each map it builds to the extension's ProfileButtons, which reads the type of each profile
+ * action in it, and the same child lists then leave out the nodes whose scripts run those actions
+ * (#564).
  *
- * In the default selection with its switch off, so nothing changes until it's turned on.
+ * In the default selection with its switches off, so nothing changes until one is turned on.
  */
 @Suppress("unused")
-val hideProfileNotesPatch = bytecodePatch(
+val hideProfileNotesPatch = patch(
     name = "Hide profile notes",
     description = "Hides the note bubble on profile pictures, the Drop a thought prompt on your own profile " +
-        "included. Starts off. Turn it on in Hushfacebook settings > News feed.",
+        "included, and with switches of their own the Send a gift button on other people's profiles, the Message, " +
+        "Add friend and Follow buttons at the top of profiles and Pages, and the Show your profile is verified " +
+        "and Turn on professional mode rows in your own profile's three-dot menu. " +
+        "All start off. Turn them on in Hushfacebook settings > News feed.",
 ) {
     category("Interface")
     dependsOn(settingsPatch, facebookExtensionPatch)
     compatibleWith(*AppCompatibilities.facebook())
 
-    execute {
+    executeBytecode {
         requireStatusMethod("profileNotes")
         val getters = childGetters(bloksNodes())
         getters.forEach { getter ->
             mutableClassDefBy(getter.definingClass).methods.single {
                 it.name == getter.name && isChildGetter(it)
             }.filterChildren()
+        }
+        try {
+            hideProfileMenuRows()
+        } catch (exception: PatchException) {
+            patchLog.warning(
+                "${exception.message}, so Show your profile is verified and Turn on professional mode stay in your " +
+                    "profile's three-dot menu.",
+            )
+        }
+        try {
+            hideProfileButtons()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so Message, Add friend and Follow stay at the top of profiles.")
         }
         enableStatus("profileNotes")
     }

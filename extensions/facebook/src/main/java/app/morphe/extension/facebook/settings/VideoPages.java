@@ -160,8 +160,8 @@ final class VideoPages {
                     L10n.t("The comment Facebook previews under a reel and the bubbles of friends who reacted. "
                             + "Open the comments to see them all.")));
             reels.addPreference(toggle(context, Settings.HIDE_REEL_THREADS_CARDS,
-                    L10n.t("Hides the \"Threads you might like\" card between reels. Off by default, since it hasn't "
-                            + "been tried on a real account yet.")));
+                    L10n.t("Hides the \"Threads you might like\" card and other Meta promotions between reels. Off by "
+                            + "default, since it hasn't been tried on a real account yet.")));
             reels.addPreference(toggle(context, Settings.HIDE_REEL_POST_CARDS,
                     L10n.t("Hides the carousels of posts Facebook puts between reels, like \"Catch up on "
                             + "conversations\" from your groups. Off by default.")));
@@ -181,6 +181,10 @@ final class VideoPages {
             }
             // Back to Clean mode (#519): read as each reel leaves Clean mode, so a change shows from the next one.
             reels.addPreference(cleanReturnRow(context));
+            // Asked each frame of a reel's list, so a change shows right away (#519).
+            reels.addPreference(toggle(context, Settings.REEL_CLEAN_EXIT_FAINT,
+                    L10n.t("Facebook's button for leaving Clean mode shows faint, so the text in the video under it "
+                            + "stays readable. It still works when you tap it.")));
             reels.addPreference(toggle(context, Settings.PLAY_REELS_ONCE,
                     L10n.t("A reel stops on its last frame instead of starting over. Tap it to watch again, or swipe to "
                             + "the next one. Feed videos and stories aren't changed. Off by default, since it hasn't "
@@ -211,6 +215,9 @@ final class VideoPages {
             reels.addPreference(toggle(context, Settings.BURN_IN_STAY_DIM,
                     L10n.t("Once Burn-in guard fades the buttons, they stay faded on Reels whatever you tap or swipe, "
                             + "the next reel too. They still work. Leaving Reels brings them back.")));
+            reels.addPreference(toggle(context, Settings.BURN_IN_TAP_BACK,
+                    L10n.t("Once Burn-in guard fades the buttons, a tap on the video brings them back without pausing "
+                            + "it. The next tap pauses as usual.")));
             reels.addPreference(toggle(context, Settings.BURN_IN_FADE,
                     L10n.t("The buttons, caption and bars fade out slowly as they dim and fade back in when they "
                             + "return, rather than changing at once.")));
@@ -246,11 +253,18 @@ final class VideoPages {
             reels.addPreference(toggle(context, Settings.SHOW_REEL_COMMENT_BUTTON,
                     L10n.t("Keeps the Comment button on reels whose comments are turned off, so you can still read "
                             + "the ones already there. A change shows from the next reel.")));
+            reels.addPreference(toggle(context, Settings.LONG_VIDEO_BUTTONS,
+                    L10n.t("Brings back Like, Comment, Share and Save down the side of a long video in the Reels "
+                            + "viewer, where Facebook leaves them off. A change shows from the next video.")));
             reels.addPreference(toggle(context, Settings.SHOW_REEL_POST_DATE,
                     L10n.t("Shows when a reel or a video you open full screen was posted, under the name of "
                             + "who posted it. A change shows from the next reel.")));
             // Asked as each reel's date is worded, so a change shows from the next reel (#357).
             reels.addPreference(reelDateStyleRow(context));
+            // Asked as each reel's caption and footer are built, so no restart (#490).
+            reels.addPreference(toggle(context, Settings.REEL_POST_DATE_AFTER_CAPTION,
+                    L10n.t("With Show the post date on reels on, puts the date at the end of the caption instead of "
+                            + "under the name, where the song and other labels crowd it. A change shows from the next reel.")));
             reels.addPreference(toggle(context, Settings.HIDE_REEL_NEW_FOR_YOU,
                     L10n.t("Takes \"New for you\", and other reasons Facebook gives for showing you a reel, off the line "
                             + "under its author, so the date and the song show right away. A change shows from the next reel.")));
@@ -264,6 +278,14 @@ final class VideoPages {
             reels.addPreference(toggle(context, Settings.HIDE_REEL_AUDIO_LINE,
                     L10n.t("Takes the line with the reel's sound, \"Original audio\" or a song, off the bottom of "
                             + "reels. Other info stays. A change shows from the next reel.")));
+            // Asked each time Facebook hands out a reel's attributions, which the label is drawn from.
+            reels.addPreference(toggle(context, Settings.HIDE_REEL_AI_LABEL,
+                    L10n.t("Takes the \"AI content\" or \"AI info\" label off reels Facebook marks as made with AI. "
+                            + "A change shows from the next reel.")));
+            // Asked each time a reel's caption is built, collapsed or open.
+            reels.addPreference(toggle(context, Settings.HIDE_REEL_HASHTAGS,
+                    L10n.t("Takes the hashtags off reel captions, like the block of tags at the end. A hashtag "
+                            + "that's part of a sentence stays. A change shows from the next reel.")));
             // Asked each time a video stalls long enough for the message, so a change shows right away.
             reels.addPreference(toggle(context, Settings.HIDE_SLOW_CONNECTION_MESSAGE,
                     L10n.t("Stops the \"This is taking a while\" message about your network connection when a video "
@@ -311,6 +333,14 @@ final class VideoPages {
             reels.addPreference(toggle(context, Settings.SAVED_VIDEOS_STAY_ON_END,
                     L10n.t("A saved video that ends stays on screen instead of opening the next one. Swipe up when "
                             + "you want the next.")));
+            // Asked as the row reaches each saved post (#404).
+            reels.addPreference(toggle(context, Settings.SAVED_POSTS_IN_ROW,
+                    L10n.t("A saved post in the row stays on screen instead of being skipped. Swipe up past its end "
+                            + "for the next saved video, or down past its top for the one before.")));
+            // Asked as a reel opened from a Reels row in the feed ends or is swiped (#599).
+            reels.addPreference(toggle(context, Settings.FEED_REELS_ROW_IN_ORDER,
+                    L10n.t("A reel you open from a Reels row in your feed goes on to the next one in that row when it "
+                            + "ends or when you swipe up, instead of a suggested reel. Swipe down to go back one.")));
             // Asked before each next video, so a change shows from the next one (#427).
             reels.addPreference(toggle(context, Settings.SKIP_STILL_WATCHING,
                     L10n.t("Reels and videos keep going to the next one without pausing to ask if you're still "
@@ -321,16 +351,30 @@ final class VideoPages {
                     L10n.t("Reels and full-screen videos that would leave black bars fill the screen instead, with "
                             + "a little cut off the edges. Pinch in on a reel to see all of it, or pinch out to fill "
                             + "it again.")));
+            // Asked each time a player view is sized, like the switch above, which it needs (#571).
+            reels.addPreference(toggle(context, Settings.FILL_EVERY_REEL,
+                    L10n.t("With Fill the screen with reels on, every reel fills the screen, even when that cuts a lot "
+                            + "off the edges. Made for foldables and tablets, where most reels would keep their bars.")));
             // Asked as each tile of the feed's Reels row is drawn, so a change shows on the next tiles.
             reels.addPreference(toggle(context, Settings.PLAY_FEED_REELS_WHOLE,
                     L10n.t("The reels in your feed's Reels row play from the start and keep going, instead of "
                             + "repeating a second or two. Tiles drawn after a change pick it up.")));
+            // Asked as each feed reel's frame is shaped, so a change shows on the next reels (#581).
+            reels.addPreference(toggle(context, Settings.UNCROPPED_FEED_REELS,
+                    L10n.t("Reels in your feed show the whole picture at their own shape, instead of cut down to "
+                            + "Facebook's frame. Reels drawn after a change pick it up.")));
         }
         // Show full post text's reel half, a switch of its own since #398, read as each caption starts.
         if (build.contains(PatchFamily.FULL_POST_TEXT)) {
             reels.addPreference(toggle(context, Settings.SHOW_FULL_REEL_CAPTIONS,
                     L10n.t("Long captions on reels show all of their text right away. Tap the caption to fold it back. "
                             + "A change shows from the next reel.")));
+        }
+        // Fold long text's reel half, a list of its own since #506, read as each caption is measured.
+        if (build.contains(PatchFamily.FOLD_LONG_TEXT)) {
+            reels.addPreference(HushfacebookPreferenceFragment.foldReelCaptionsRow(context));
+        }
+        if (build.contains(PatchFamily.FULL_POST_TEXT)) {
             // Asked as each reel caption is built, so a change shows on the next caption (#419).
             if (captionBackdropInBuild()) {
                 reels.addPreference(toggle(context, Settings.DIM_OPEN_REEL_CAPTIONS,
@@ -344,14 +388,14 @@ final class VideoPages {
             // Asked as each reel's name is built (#490).
             if (reelNamesInBuild()) {
                 reels.addPreference(toggle(context, Settings.DIM_REEL_NAMES,
-                        L10n.t("The name at the bottom of a reel sits on the same dark box, so it's easy to read over a "
-                                + "bright video. A change shows from the next reel.")));
+                        L10n.t("The name at the bottom of a reel, with the date and details under it, sits on the same "
+                                + "dark box, so it's easy to read over a bright video. A change shows from the next reel.")));
             }
             // The same hook, for a feed post's header drawn over its video (#533).
             if (feedVideoNamesInBuild()) {
                 reels.addPreference(toggle(context, Settings.DIM_FEED_VIDEO_NAMES,
-                        L10n.t("When a video in your feed has the poster's name on top of the video, that name sits on "
-                                + "the same dark box. A change shows on the posts drawn after it.")));
+                        L10n.t("When a video in your feed has the poster's name on top of the video, that name and the "
+                                + "date under it sit on the same dark box. A change shows on the posts drawn after it.")));
             }
             // Every box's look, story names' included, read as each box is made (#490).
             if (captionBackdropInBuild() || reelNamesInBuild() || storyNamesInBuild() || feedVideoNamesInBuild()) {
@@ -380,6 +424,10 @@ final class VideoPages {
                     L10n.t("A profile's Reels tab lists its most viewed reels first instead of the newest. Off keeps "
                             + "Facebook's order. Only the reels the tab has loaded are sorted, and a reel with no view count "
                             + "stays after the rest.")));
+            reels.addPreference(toggle(context, Settings.PROFILE_REELS_SORT_BUTTONS,
+                    L10n.t("A profile's Reels tab gets Facebook's own Latest, Most popular and Oldest buttons above its reels, "
+                            + "so you can change the order right there. Facebook sorts all of the profile's reels, not "
+                            + "only the ones loaded.")));
         }
         subheading(reels, L10n.t("Video controls"));
         if (build.contains(PatchFamily.DOUBLE_TAP_LIKE)) {
@@ -527,6 +575,12 @@ final class VideoPages {
                                 + "Keep tapping to go further. Live videos work too when they can be rewound. "
                                 + "One tap on a side still opens the video, a moment later than usual. "
                                 + "With Tap to play on, it needs Inline feed video controls on too.")));
+                // Asked at each press, so it applies to the next tap.
+                playback.addPreference(toggle(context, Settings.FEED_VIDEO_TAP_SHOWS_PAUSE,
+                        L10n.t("Tapping a feed video shows a pause button in its middle and the video keeps playing, "
+                                + "so a tap doesn't open it in Reels. Tap the button to pause or play. "
+                                + "Tap the video again while the button shows to open it. Ads keep their own controls. "
+                                + "With Tap to play on, it needs Inline feed video controls on too.")));
                 // Hold a reel for 2x's patch reaches the player's speed, which the button reads and sets.
                 if (build.contains(PatchFamily.REEL_HOLD)) {
                     playback.addPreference(toggle(context, Settings.FEED_VIDEO_SPEED_BUTTON,
@@ -547,9 +601,13 @@ final class VideoPages {
                                 + "Facebook's speaker and tagged people buttons move up to sit above it. "
                                 + "Wins over Lower the seek bar and speaker. Needs Seek bar on feed videos on.")));
                 playback.addPreference(toggle(context, Settings.FEED_VIDEO_SEEK_BAR_THIN,
-                        L10n.t("Shows a feed video's seek bar as a thin line right on its bottom edge, like Instagram's, with no dot or times until you drag it. "
+                        L10n.t("Shows a feed video's seek bar as a thin line right on its bottom edge, like Instagram's, with no dot until you drag it. "
                                 + "Live videos get it too while they can be rewound. Let go at the far right end to go back to live. "
                                 + "Facebook's speaker and tagged people buttons move up to sit above it. Needs Seek bar on feed videos on.")));
+                playback.addPreference(toggle(context, Settings.FEED_VIDEO_SEEK_BAR_FLAT_DRAG,
+                        L10n.t("While you drag the thin line, it stays on the video's bottom edge like Instagram's, "
+                                + "with the time in the middle, instead of rising into the full bar with a time bubble. "
+                                + "Needs Thin line seek bar on.")));
                 playback.addPreference(toggle(context, Settings.FEED_VIDEO_SEEK_BAR_TIMES,
                         L10n.t("Shows how far into a feed video you are at the left end of its seek bar, and how much is left at the right end. "
                                 + "Needs Seek bar on feed videos on.")));
@@ -659,12 +717,22 @@ final class VideoPages {
                 playback.addPreference(toggle(context, Settings.PICTURE_IN_PICTURE_BUTTON,
                         L10n.t("Shows a small button at the left edge of a reel or video that has the window ready. Tap it to open "
                                 + "the window right away. Works with Picture-in-picture on.")));
+                // Asked as each reel in the window ends, so a change counts from the next one.
+                playback.addPreference(toggle(context, Settings.NEXT_REEL_IN_WINDOW,
+                        L10n.t("When a reel in the picture-in-picture window ends, the next reel from Reels plays in the window "
+                                + "instead of the same one again. Works with Picture-in-picture on.")));
             }
             if (build.contains(PatchFamily.BACKGROUND_PLAY)) {
                 // Asked on each stop of a Facebook screen, so a change counts from the next time you leave.
                 playback.addPreference(toggle(context, Settings.KEEP_PLAYING_IN_BACKGROUND,
-                        L10n.t("A video you started with a tap keeps its sound after you leave Facebook, and its "
-                                + "notification can pause it. Swiping the notification away or taking a call stops it.")));
+                        L10n.t("A video you started with a tap, or a reel you swiped to in Reels, keeps its sound "
+                                + "after you leave Facebook, and its notification can pause it. Swiping the "
+                                + "notification away or taking a call stops it.")));
+                // Asked as each background reel nears its end, so a change counts right away.
+                playback.addPreference(toggle(context, Settings.NEXT_REEL_IN_BACKGROUND,
+                        L10n.t("When a reel playing in the background ends, the next reel plays instead of the same one "
+                                + "again, and Reels keeps loading more as it goes. Works with Keep playing in the "
+                                + "background on.")));
                 if (build.contains(PatchFamily.PICTURE_IN_PICTURE)) {
                     // Asked as each window's buttons are made, so a change shows from the next window.
                     playback.addPreference(toggle(context, Settings.BACKGROUND_PLAY_BUTTON,
@@ -681,8 +749,9 @@ final class VideoPages {
      */
     @Nullable
     static PreferenceCategory downloads(PreferenceScreen screen, Context context, Set<PatchFamily> build) {
-        if (build.contains(PatchFamily.STORY_DOWNLOAD) || build.contains(PatchFamily.REEL_DOWNLOAD)
-                || build.contains(PatchFamily.VIDEO_DOWNLOAD) || build.contains(PatchFamily.PHOTO_DOWNLOAD)) {
+        boolean media = build.contains(PatchFamily.STORY_DOWNLOAD) || build.contains(PatchFamily.REEL_DOWNLOAD)
+                || build.contains(PatchFamily.VIDEO_DOWNLOAD) || build.contains(PatchFamily.PHOTO_DOWNLOAD);
+        if (media || build.contains(PatchFamily.FILE_DOWNLOADS)) {
             PreferenceCategory downloads = category(screen, L10n.t("Downloads"));
             if (build.contains(PatchFamily.VIDEO_DOWNLOAD)) {
                 downloads.addPreference(toggle(context, Settings.DOWNLOAD_VIDEOS,
@@ -697,7 +766,7 @@ final class VideoPages {
             }
             if (build.contains(PatchFamily.VIDEO_DOWNLOAD) || build.contains(PatchFamily.PHOTO_DOWNLOAD)) {
                 downloads.addPreference(toggle(context, Settings.POST_MENU_DOWNLOAD_FIRST,
-                        L10n.t("Moves Download to phone and Save photo from the end of a post's three-dot menu to the start of its options list. Facebook's own top rows stay above them (on photo posts the list is the More options page). A post with nothing to save gets neither.")));
+                        L10n.t("Moves Download to phone and Save photo out of More options onto the first page of a post's three-dot menu, above Playback speed. A post with nothing to save gets neither.")));
             }
             if (build.contains(PatchFamily.PHOTO_DOWNLOAD)) {
                 downloads.addPreference(toggle(context, Settings.DOWNLOAD_PHOTOS,
@@ -711,6 +780,14 @@ final class VideoPages {
                 downloads.addPreference(toggle(context, Settings.MARKETPLACE_PHOTO_SAVE,
                         L10n.t("With Save any photo on, a long press on a photo you open from a Marketplace listing saves it.")));
             }
+            if (build.contains(PatchFamily.FILE_DOWNLOADS)) {
+                downloads.addPreference(toggle(context, Settings.SAVE_FILES_TO_DOWNLOADS,
+                        L10n.t("A PDF, document or other file you download from a post goes to your phone's Downloads "
+                                + "folder, where a file manager can open it. Off, Facebook keeps it where no file manager can reach it.")));
+            }
+            // The rows below shape a video or photo save, which a build with only Save files to
+            // Downloads doesn't have.
+            if (!media) return downloads;
             // Every save reads these, a story's and a reel's as much as a feed video's, so they're here
             // whichever download patch is in, the compatible ones above the quality they keep within.
             downloads.addPreference(toggle(context, Settings.ASK_BEFORE_DOWNLOAD,

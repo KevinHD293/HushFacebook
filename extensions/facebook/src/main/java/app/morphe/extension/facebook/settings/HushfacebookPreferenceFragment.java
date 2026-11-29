@@ -67,6 +67,7 @@ import app.morphe.extension.facebook.feed.FeedTypeNames;
 import app.morphe.extension.facebook.feed.FoldLines;
 import app.morphe.extension.facebook.feed.PostSources;
 import app.morphe.extension.facebook.feed.PostWords;
+import app.morphe.extension.facebook.feed.PostAge;
 import app.morphe.extension.facebook.feed.ReactionCeiling;
 import app.morphe.extension.facebook.feed.TopicPacks;
 import app.morphe.extension.facebook.feed.TranslateLanguages;
@@ -75,6 +76,7 @@ import app.morphe.extension.facebook.media.BufferSize;
 import app.morphe.extension.facebook.media.PlaybackQuality;
 import app.morphe.extension.facebook.media.RecentlyWatched;
 import app.morphe.extension.facebook.media.SurfaceQuality;
+import app.morphe.extension.facebook.misc.AppIconChoice;
 import app.morphe.extension.facebook.misc.AppLock;
 import app.morphe.extension.facebook.misc.BreakTimer;
 import app.morphe.extension.facebook.misc.HeaderText;
@@ -114,6 +116,7 @@ import app.morphe.extension.facebook.settings.ValueRows.SeenKeepRow;
 import app.morphe.extension.facebook.settings.ValueRows.BreakRow;
 import app.morphe.extension.facebook.settings.ValueRows.PauseLengthRow;
 import app.morphe.extension.facebook.settings.ValueRows.WatchedKeepRow;
+import app.morphe.extension.facebook.settings.ValueRows.AppIconRow;
 import app.morphe.extension.facebook.settings.ValueRows.BurnInGuardRow;
 import app.morphe.extension.facebook.settings.ValueRows.BurnInWaitRow;
 import app.morphe.extension.facebook.settings.ValueRows.CleanReturnRow;
@@ -129,6 +132,9 @@ import app.morphe.extension.facebook.settings.ValueRows.BackgroundRow;
 import app.morphe.extension.facebook.settings.ValueRows.CountRow;
 import app.morphe.extension.facebook.settings.ValueRows.HeaderTextRow;
 import app.morphe.extension.facebook.settings.ValueRows.MarkColorRow;
+import app.morphe.extension.facebook.settings.ValueRows.ChatColorRow;
+import app.morphe.extension.facebook.chats.ChatBackground;
+import app.morphe.extension.facebook.settings.ValueRows.PostAgeRow;
 import app.morphe.extension.facebook.settings.ValueRows.ReactionCeilingRow;
 import app.morphe.extension.facebook.settings.ValueRows.RefreshRateRow;
 import app.morphe.extension.facebook.settings.ValueRows.TextSizeRow;
@@ -147,9 +153,11 @@ import app.morphe.extension.facebook.settings.ValueRows.StartTabRow;
 import app.morphe.extension.facebook.settings.ValueRows.SubfolderRow;
 import app.morphe.extension.facebook.settings.ValueRows.SurfaceQualityRow;
 import app.morphe.extension.facebook.settings.ValueRows.SourcesRow;
+import app.morphe.extension.facebook.settings.ValueRows.SettingsLanguageRow;
 import app.morphe.extension.facebook.settings.ValueRows.TranslateToRow;
 import app.morphe.extension.facebook.settings.ValueRows.WordsRow;
 import app.morphe.extension.shared.L10n;
+import app.morphe.extension.shared.L10nLanguages;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.BaseSettings;
@@ -346,13 +354,14 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
     }
 
     /**
-     * The file pickers' answers. Android finds this page by the name the framework gave it when
-     * the picker was opened, and a page rebuilt while the picker was up is given the same name.
+     * The font and header picture pickers' answers. Android finds this page by the name the
+     * framework gave it when the picker was opened, and a page rebuilt while the picker was up is
+     * given the same name. The settings file's picker answers {@link SettingsFileActivity}
+     * instead, so an export survives Facebook being ended while it's up (#623).
      */
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (SettingsBackupPreference.onResult(this, requestCode, resultCode, data)) return;
         if (FontFilePreference.onResult(this, requestCode, resultCode, data)) return;
         HeaderPicturePreference.onResult(this, requestCode, resultCode, data);
     }
@@ -393,6 +402,8 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         screen.addPreference(jumpRow(context));
         // It sits among the section rows, which all lead with a mark.
         screen.addPreference(mark(FavoriteSwitchesScreen.row(this, context), SettingsIcons.SWITCHES));
+        // The list shows them above Switches that are on (SettingsNavigation.rebuild).
+        HushfacebookPages.backup(this, screen, context);
 
         // The sections in the order they come on the page, each in its category page's class.
         FeedPages.opening(this, screen, context, build);
@@ -898,6 +909,17 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         if (card != null && context != null) showStatus(card, context);
         showMarketplaceSettings();
         if (navigation != null) navigation.restartChanged();
+    }
+
+    /** A switch turned on here is timed for Switches that are on's Newest order (#604). */
+    @Override
+    protected void onSettingChanged(Preference pref, Setting<?> setting, Object valueBefore) {
+        if (!(setting instanceof BooleanSetting)) return;
+        Object now = setting.savedValue();
+        if (java.util.Objects.equals(valueBefore, now)) return;
+        Context context = getContext();
+        FavoriteSwitchesScreen.noteTurned(context == null ? Utils.getContext() : context,
+                setting.key, Boolean.TRUE.equals(now));
     }
 
     /**
@@ -1439,6 +1461,32 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         return row;
     }
 
+    /**
+     * Settings language (#582): the language Facebook runs in first, then English and every table,
+     * each named in itself, so the way back reads whatever was picked. A pick owes a restart.
+     */
+    static SettingsLanguageRow settingsLanguageRow(Context context) {
+        SettingsLanguageRow row = new SettingsLanguageRow(context);
+        row.setKey(BaseSettings.SETTINGS_LANGUAGE.key);
+        row.setTitle(L10n.t("Settings language"));
+        row.setDialogTitle(L10n.t("Settings language"));
+        row.setNegativeButtonText(L10n.t("Cancel"));
+        List<String> tags = L10nLanguages.tags();
+        CharSequence[] entries = new CharSequence[tags.size() + 1];
+        CharSequence[] values = new CharSequence[tags.size() + 1];
+        entries[0] = L10n.t("Same as Facebook");
+        values[0] = "";
+        for (int i = 0; i < tags.size(); i++) {
+            // Each language's own name, never translated, so it reads the same way round in any layout.
+            entries[i + 1] = L10n.isolate(L10nLanguages.name(tags.get(i)));
+            values[i + 1] = tags.get(i);
+        }
+        row.setEntries(entries);
+        row.setEntryValues(values);
+        row.setValue(BaseSettings.SETTINGS_LANGUAGE.savedValue());
+        return row;
+    }
+
     /** What the list, its summary and an import's preview call [subtab]: the filter's name in Facebook. */
     static String feedsSubtabLabel(FeedsSubtab subtab) {
         switch (subtab) {
@@ -1929,6 +1977,58 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         }
     }
 
+    /**
+     * The home screen icon (#467). Like the Burn-in guard row, its values are the setting's own names
+     * and its summary says what the choice does.
+     */
+    static AppIconRow appIconRow(Context context) {
+        AppIconRow row = new AppIconRow(context);
+        row.setKey(Settings.APP_ICON.key);
+        row.setTitle(L10n.t("App icon"));
+        row.setDialogTitle(L10n.t("App icon"));
+        row.setNegativeButtonText(L10n.t("Cancel"));
+        AppIconChoice[] choices = AppIconChoice.values();
+        CharSequence[] entries = new CharSequence[choices.length];
+        CharSequence[] values = new CharSequence[choices.length];
+        for (int i = 0; i < choices.length; i++) {
+            entries[i] = appIconLabel(choices[i]);
+            values[i] = choices[i].name();
+        }
+        row.setEntries(entries);
+        row.setEntryValues(values);
+        row.setValue(Settings.APP_ICON.savedValue().name());
+        return row;
+    }
+
+    /** What the list and its summary call [choice]. */
+    static String appIconLabel(AppIconChoice choice) {
+        switch (choice) {
+            case FACEBOOK:
+                return L10n.t("Facebook's own");
+            case HUSHFACEBOOK:
+                return L10n.isolate("Hushfacebook");
+            case HUSHFACEBOOK_WHITE_ON_BLACK:
+                return L10n.t("Hushfacebook white on black");
+            case HUSHFACEBOOK_BLACK_ON_WHITE:
+                return L10n.t("Hushfacebook black on white");
+            case WHITE_ON_BLACK:
+                return L10n.t("White on black");
+            case BLACK_ON_WHITE:
+                return L10n.t("Black on white");
+            default:
+                return L10n.t("As patched");
+        }
+    }
+
+    /** What the choice does, for the row's summary. */
+    static String appIconSummary(AppIconChoice choice) {
+        if (choice == AppIconChoice.AS_PATCHED) {
+            return L10n.t("The icon Morphe drew when you patched. Another pick shows once you leave Facebook.");
+        }
+        return L10n.f("%1$s. It shows once you leave Facebook, and you may need to add it to your home screen "
+                + "again from the app drawer.", appIconLabel(choice));
+    }
+
     /** How long the Reels screen goes untouched before Burn-in guard dims it (#288). */
     static BurnInWaitRow burnInWaitRow(Context context) {
         BurnInWaitRow row = new BurnInWaitRow(context);
@@ -2042,6 +2142,8 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
                 return L10n.t("Sad");
             case ANGRY:
                 return L10n.t("Angry");
+            case SLIDE:
+                return L10n.t("Slide to pick one");
             default:
                 return L10n.t("Pick one each time");
         }
@@ -2050,25 +2152,33 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
     /** What the choice does, for the row's summary. */
     static String holdReactionSummary(HoldReaction reaction) {
         if (reaction == HoldReaction.PICK) {
-            return L10n.t("Pick one each time. The reactions open over the post, so slide to one and let go, or let go "
-                    + "and tap one.");
+            return L10n.t("Pick one each time. The reactions open by your finger, so slide to one and let go, or let go "
+                    + "and tap one. A tap anywhere else closes them.");
+        }
+        if (reaction == HoldReaction.SLIDE) {
+            return L10n.t("Slide to pick one. The reactions open by your finger, so slide to one and let go. Letting go "
+                    + "anywhere else closes them.");
         }
         return L10n.f("%1$s. Holding a post gives it straight away.", holdReactionLabel(reaction));
     }
 
     /** How many lines a long post shows before See more (#497), under Show full post text. */
     static FoldLinesRow foldPostsRow(Context context) {
-        return foldLinesRow(context, Settings.FOLD_POST_TEXT, L10n.t("Fold long posts"), false);
+        return foldLinesRow(context, Settings.FOLD_POST_TEXT, L10n.t("Fold long posts"));
     }
 
     /** How many lines a long comment shows before See more (#497). */
     static FoldLinesRow foldCommentsRow(Context context) {
-        return foldLinesRow(context, Settings.FOLD_COMMENTS, L10n.t("Fold long comments"), true);
+        return foldLinesRow(context, Settings.FOLD_COMMENTS, L10n.t("Fold long comments"));
     }
 
-    private static FoldLinesRow foldLinesRow(Context context, EnumSetting<FoldLines> setting, String title,
-            boolean comments) {
-        FoldLinesRow row = new FoldLinesRow(context, comments);
+    /** How many lines a folded reel caption shows before more (#506), under Show full reel captions. */
+    static FoldLinesRow foldReelCaptionsRow(Context context) {
+        return foldLinesRow(context, Settings.FOLD_REEL_CAPTIONS, L10n.t("Fold reel captions"));
+    }
+
+    private static FoldLinesRow foldLinesRow(Context context, EnumSetting<FoldLines> setting, String title) {
+        FoldLinesRow row = new FoldLinesRow(context, setting);
         row.setKey(setting.key);
         row.setTitle(title);
         row.setDialogTitle(title);
@@ -2093,8 +2203,12 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
     }
 
     /** What the choice does, for the row's summary. Show full post text, when in this build, wins for posts. */
-    static String foldLinesSummary(FoldLines lines, boolean comments) {
-        if (comments) {
+    static String foldLinesSummary(FoldLines lines, EnumSetting<FoldLines> setting) {
+        if (setting == Settings.FOLD_REEL_CAPTIONS) {
+            if (lines == FoldLines.FACEBOOK) return L10n.t("Long reel captions fold where Facebook folds them.");
+            return L10n.f("A long reel caption shows %1$s before more.", foldLinesLabel(lines));
+        }
+        if (setting == Settings.FOLD_COMMENTS) {
             if (lines == FoldLines.FACEBOOK) return L10n.t("Long comments fold where Facebook folds them.");
             return L10n.f("A long comment shows %1$s before See more.", foldLinesLabel(lines));
         }
@@ -2384,6 +2498,52 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
     }
 
     /**
+     * Hide posts older than (#627), with Hide posts by words in the build. Like the ceiling's row,
+     * its values are the setting's own names and its summary says what the choice does.
+     */
+    static PostAgeRow postAgeRow(Context context) {
+        PostAgeRow row = new PostAgeRow(context);
+        row.setKey(Settings.HIDE_POSTS_OLDER_THAN.key);
+        row.setTitle(L10n.t("Hide posts older than"));
+        row.setDialogTitle(L10n.t("Hide posts older than"));
+        // Android's own Cancel follows the activity's language, as the other lists' did.
+        row.setNegativeButtonText(L10n.t("Cancel"));
+        PostAge[] choices = PostAge.values();
+        CharSequence[] entries = new CharSequence[choices.length];
+        CharSequence[] values = new CharSequence[choices.length];
+        for (int i = 0; i < choices.length; i++) {
+            entries[i] = postAgeLabel(choices[i]);
+            values[i] = choices[i].name();
+        }
+        row.setEntries(entries);
+        row.setEntryValues(values);
+        row.setValue(Settings.HIDE_POSTS_OLDER_THAN.savedValue().name());
+        return row;
+    }
+
+    /** What the list calls [age]. */
+    static String postAgeLabel(PostAge age) {
+        switch (age) {
+            case TWELVE_HOURS:
+                return L10n.t("12 hours");
+            case ONE_DAY:
+                return L10n.t("1 day");
+            case THREE_DAYS:
+                return L10n.t("3 days");
+            case ONE_WEEK:
+                return L10n.t("1 week");
+            default:
+                return L10n.t("Off");
+        }
+    }
+
+    /** What a choice does, for the row's summary. */
+    static String postAgeSummary(PostAge age) {
+        if (age == PostAge.OFF) return L10n.t("Posts stay however old they are.");
+        return L10n.f("Hides posts older than %1$s, going by when each one was posted. Ads stay.", postAgeLabel(age));
+    }
+
+    /**
      * The accent color, with the Accent color patch in the build. Like the text size row, its values
      * are the setting's own names and its summary says what the choice does.
      */
@@ -2603,6 +2763,83 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
             return false;
         });
         return row;
+    }
+
+    /** The key of the last chat's background row, which saves into that chat's line rather than a setting of its own. */
+    static final String LAST_CHAT_BACKGROUND_ROW = "action_last_chat_background";
+
+    /**
+     * Chat background (#573): the color behind the messages of every chat inside Facebook, or with
+     * [lastChat] of the last chat seen, saved into that chat's own line. What's saved is one or two
+     * codes in capitals, blank for Facebook's own. No restart: a chat on screen takes it as it's drawn.
+     */
+    ChatColorRow chatColorRow(Context context, boolean lastChat) {
+        String[] chat = lastChat ? ChatBackground.lastChat() : null;
+        ChatColorRow row = new ChatColorRow(context, lastChat, chat);
+        String title = lastChat ? L10n.t("Last chat's background") : L10n.t("Chat background");
+        row.setTitle(title);
+        row.setDialogTitle(title);
+        row.setPositiveButtonText(L10n.t("Save"));
+        row.setNegativeButtonText(L10n.t("Cancel"));
+        EditText field = row.getEditText();
+        keepEditorInDialog(field, false);
+        field.setHint("#1E3A5F");
+        row.refused = why -> show(new AlertDialog.Builder(row.getContext())
+                .setTitle(title)
+                .setMessage(why)
+                .setPositiveButton(L10n.t("OK"), null));
+        if (!lastChat) {
+            row.setKey(Settings.CHAT_BACKGROUND_COLOR.key);
+            row.setDialogMessage(L10n.t("A color code (#RRGGBB) for the space behind the messages in every chat, like "
+                    + "#1E3A5F. Two codes, like #1E3A5F #6A1B9A, fade from one to the other. Only this phone sees it. Leave "
+                    + "it blank for Facebook's own."));
+            row.setText(Settings.CHAT_BACKGROUND_COLOR.savedValue());
+            row.setOnPreferenceChangeListener((preference, typed) -> {
+                String raw = typed == null ? "" : typed.toString();
+                String clean = ChatBackground.stored(raw);
+                if (clean == null) return false;
+                if (clean.equals(raw)) return true;
+                // Keeps the code as it's saved in place of what was typed, as the Background color row does.
+                ((ChatColorRow) preference).setText(clean);
+                return false;
+            });
+            return row;
+        }
+        row.setKey(LAST_CHAT_BACKGROUND_ROW);
+        row.setPersistent(false);
+        if (chat == null) {
+            row.setEnabled(false);
+            row.setText("");
+            return row;
+        }
+        row.setDialogMessage(L10n.f("A color code (#RRGGBB) for %1$s only, like #1E3A5F. Two codes fade from one to the "
+                + "other. Leave it blank and it takes the chat background above.", L10n.isolate(chat[1])));
+        row.setText(ChatBackground.ownCode(chat[0]));
+        row.setOnPreferenceChangeListener((preference, typed) -> {
+            String clean = ChatBackground.stored(typed == null ? "" : typed.toString());
+            if (clean == null) return false;
+            ChatBackground.saveOwnCode(chat[0], clean);
+            ((ChatColorRow) preference).setText(clean);
+            return false;
+        });
+        return row;
+    }
+
+    /** What a Chat background row says for [text], with [chat] the last chat's {key, name} on its row. */
+    static String chatColorSummary(boolean lastChat, @Nullable String[] chat, @Nullable String text) {
+        String stored = ChatBackground.stored(text);
+        boolean blank = stored == null || stored.isEmpty();
+        if (!lastChat) {
+            return blank
+                    ? L10n.t("Chats keep Facebook's background. Type a color code to change it on this phone only.")
+                    : L10n.f("Chats are %1$s behind the messages, on this phone only. Nobody in the chat is told.",
+                            L10n.isolate(stored));
+        }
+        if (chat == null) return L10n.t("Open a chat, then come back here to give it a color of its own.");
+        return blank
+                ? L10n.f("%1$s, the last chat you opened, takes the chat background above. Type a color code to give it "
+                        + "its own.", L10n.isolate(chat[1]))
+                : L10n.f("%1$s, the last chat you opened, is %2$s.", L10n.isolate(chat[1]), L10n.isolate(stored));
     }
 
     /** What a Badge and logo colors row says for [text], the code typed there. One it refuses keeps Facebook's own. */
@@ -2935,6 +3172,25 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         return L10n.f("The see-through bars keep %1$s percent of their color.", picked);
     }
 
+    /** See-through bars' Blur strength row (#596). */
+    static ValueRows.PercentRow blurRow(Context context) {
+        return percentRow(context, Settings.SEE_THROUGH_BLUR, L10n.t("Blur strength"),
+                L10n.f("How much the see-through bars blur the feed behind them, in percent of the usual blur, from "
+                                + "%1$s, no blur, to %2$s. Leave it blank for %3$s. The blur needs Android 12 or newer.",
+                        TranslucentBars.MIN_BLUR, TranslucentBars.MAX_BLUR, TranslucentBars.DEFAULT_BLUR),
+                TranslucentBars.DEFAULT_BLUR, HushfacebookPreferenceFragment::blurSummary);
+    }
+
+    /** What the Blur strength row says for [text], the digits typed there. */
+    static String blurSummary(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return L10n.t("The see-through bars blur the feed behind them the usual amount. Type a number to change it.");
+        }
+        int picked = TranslucentBars.blurPercent(text);
+        if (picked == TranslucentBars.MIN_BLUR) return L10n.t("The see-through bars show the feed behind them sharp, with no blur.");
+        return L10n.f("The see-through bars blur the feed behind them %1$s percent of the usual amount.", picked);
+    }
+
     /** Box darkness, for every dark box behind captions and names (#490). */
     static ValueRows.PercentRow boxDarknessRow(Context context) {
         return percentRow(context, Settings.TEXT_BOX_DARKNESS, L10n.t("Box darkness"),
@@ -3231,6 +3487,8 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
             ((FeedsSubtabRow) listPreference).showSummary();
         } else if (listPreference instanceof TranslateToRow) {
             ((TranslateToRow) listPreference).showSummary();
+        } else if (listPreference instanceof SettingsLanguageRow) {
+            ((SettingsLanguageRow) listPreference).showSummary();
         } else if (listPreference instanceof HomeFeedRow) {
             ((HomeFeedRow) listPreference).showSummary();
         } else if (listPreference instanceof CommentOrderRow) {
@@ -3247,6 +3505,8 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
             ((WatchedKeepRow) listPreference).showSummary();
         } else if (listPreference instanceof BurnInGuardRow) {
             ((BurnInGuardRow) listPreference).showSummary();
+        } else if (listPreference instanceof AppIconRow) {
+            ((AppIconRow) listPreference).showSummary();
         } else if (listPreference instanceof BurnInWaitRow) {
             ((BurnInWaitRow) listPreference).showSummary();
         } else if (listPreference instanceof CleanReturnRow) {
@@ -3275,6 +3535,8 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
             ((AccentRow) listPreference).showSummary();
         } else if (listPreference instanceof ReactionCeilingRow) {
             ((ReactionCeilingRow) listPreference).showSummary();
+        } else if (listPreference instanceof PostAgeRow) {
+            ((PostAgeRow) listPreference).showSummary();
         } else if (listPreference instanceof PlaybackQualityRow) {
             ((PlaybackQualityRow) listPreference).showSummary();
         } else if (listPreference instanceof SurfaceQualityRow) {
@@ -3698,9 +3960,9 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         String title = L10n.t("People, Pages and sites to hide");
         row.setTitle(title);
         row.setDialogTitle(title);
-        row.setDialogMessage(L10n.f("One per line, up to %1$d: a name as Facebook shows it, a profile or Page ID, or a site like "
-                + "example.com, which also covers addresses like m.example.com. Capital letters don't matter. A "
-                + "Facebook link works when it has the ID in it.",
+        row.setDialogMessage(L10n.f("One per line, up to %1$d: a name as Facebook shows it (a person, Page or group), a "
+                + "profile, Page or group ID, or a site like example.com, which also covers addresses like m.example.com. "
+                + "Capital letters don't matter. A Facebook link works when it has the ID in it.",
                 PostSources.MAX_RULES));
         row.setPositiveButtonText(L10n.t("Save"));
         row.setNegativeButtonText(L10n.t("Cancel"));
