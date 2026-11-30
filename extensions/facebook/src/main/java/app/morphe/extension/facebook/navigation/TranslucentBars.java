@@ -1754,6 +1754,16 @@ public final class TranslucentBars {
                 canvas.translate(-left, -top);
                 inside.set(left, top, left + width, top + height);
                 record(host, canvas, inside, box);
+                // The strip above the host has no content of its own: the top band
+                // of the host continues into it, straight rather than flipped, so
+                // the unified glass doesn't leave the system's bar colour showing.
+                if (top < 0) {
+                    canvas.save();
+                    canvas.clipRect(0, top, host.getWidth(), 0);
+                    canvas.translate(0, top);
+                    record(host, canvas, inside, box);
+                    canvas.restore();
+                }
             } finally {
                 copy = null;
                 blur.endRecording();
