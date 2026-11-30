@@ -1060,10 +1060,11 @@ public class TranslucentBarsTest {
 
     @Test
     @Config(sdk = 34)
-    public void theStripIsFrostedWithTheBandUnderItTurnedOver() {
+    public void theStripIsFrostedWithTheBandUnderItLaidStraight() {
         // #507: nothing of the feed runs behind the strip, so it gets the band of the top bar's host
-        // just under it, blurred the way the bar's frost is and drawn turned over, so the two blurs
-        // meet at the strip's bottom edge, under the strip's colour as see-through as a frosted bar's.
+        // just under it, blurred the way the bar's frost is and laid straight — turned over, the
+        // content read as the bar's rim in a mirror — under the strip's colour as see-through as a
+        // frosted bar's.
         TranslucentBarsForTests screen = new TranslucentBarsForTests();
         View strip = screen.strip(75, TranslucentBarsForTests.TOP_COLOUR);
         screen.bars.frostStrip(screen.window, screen.page, 75);
@@ -1081,9 +1082,9 @@ public class TranslucentBarsTest {
                 ((ColorDrawable) strip.getBackground()).getColor());
 
         Tracking turned = new Tracking();
-        TranslucentBars.StripFrost.turnOver(turned, frost.blur, 75, 0x80123456);
-        assertEquals("drawn back over the whole strip", new Rect(0, -1, 720, 75), turned.nodes.get(0));
-        assertTrue("upside down, the band's top row along the strip's bottom", turned.turned.get(0));
+        TranslucentBars.StripFrost.layOver(turned, frost.blur, 0x80123456);
+        assertEquals("drawn back over the whole strip", new Rect(0, 0, 720, 76), turned.nodes.get(0));
+        assertFalse("laid straight, not turned over", turned.turned.get(0));
         assertEquals("then the tint over it", 1, turned.colours.size());
         assertEquals(0x80123456, (int) turned.colours.get(0));
 

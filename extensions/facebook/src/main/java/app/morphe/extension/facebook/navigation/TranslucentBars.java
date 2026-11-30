@@ -942,8 +942,6 @@ public final class TranslucentBars {
         private final List<View> found = new ArrayList<>();
         /** The frost of the strip Facebook paints behind the status bar, or null (#507). */
         Object strip;
-        /** Whether this frame's top bar frost already covers the status bar strip. */
-        private boolean stripUnified;
         private boolean describedNoStrip;
         private boolean describedNothingUnder;
         private long nextLook;
@@ -1016,7 +1014,6 @@ public final class TranslucentBars {
             boolean blurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && window.isHardwareAccelerated();
             // The top of the tab bar's rows on screen, when they're along the bottom.
             int cover = Integer.MAX_VALUE;
-            stripUnified = false;
             boolean stretchLooked = false;
             boolean stretchWaits = false;
             // The view under the top bar, which the strip behind the status bar is frosted from.
@@ -1060,16 +1057,8 @@ public final class TranslucentBars {
                     keepInside(seen, rows, height);
                     float corner = keepInPill(seen, bar, pill);
                     boolean isTabBar = tabBar.equals(anchor.getClass().getName());
-                    // With liquid glass on, the status bar strip joins the top bar's frost:
-                    // one glass block from the screen's top edge instead of a strip frosted
-                    // apart, whose flipped band mirrored the bar's rim.
-                    boolean joins = holdsTopBar && !tabsBelow && GlassRefraction.on()
-                            && GlassRefraction.supported() && statusBarTop(window) > 0
-                            && !seen.isEmpty();
-                    if (joins) seen.top = 0;
                     if (shown > 0f && !seen.isEmpty()) {
                         frost(bar, under, seen, shown, corner, rows.height(), isTabBar);
-                        stripUnified |= joins;
                     } else {
                         // Slid or faded out of sight: its frost waits, empty, for it to come back.
                         Frost waiting = (Frost) frosts.get(bar);
@@ -1599,10 +1588,6 @@ public final class TranslucentBars {
          */
         @RequiresApi(Build.VERSION_CODES.S)
         void frostStrip(View window, @Nullable View host, int inset) {
-            if (stripUnified) {
-                if (strip != null) dropStrip();
-                return;
-            }
             View found = host == null ? null : stripOf(window, inset);
             StripFrost frost = (StripFrost) strip;
             if (frost != null && (frost.strip != found || frost.host != host)) {
@@ -1798,10 +1783,9 @@ public final class TranslucentBars {
      * The frost of the strip Facebook paints behind the status bar (#507), in the strip's overlay.
      * No part of the feed runs behind the strip to copy, so it takes the band of [host], the view
      * under the top bar, just below the strip and as tall as it, blurred as a bar's frost is and
-     * drawn turned over: the band's top row lies along the strip's bottom edge, against the top
-     * bar's frost, which starts from that same row, so the two blurs meet without a seam. The
-     * strip's own colour goes over it as see-through as a frosted bar's fill, and Facebook's
-     * drawable is left as it is under both.
+     * laid straight: turned over, the band's content read as the top bar's rim reflected in a
+     * mirror. The strip's own colour goes over it as see-through as a frosted bar's fill, and
+     * Facebook's drawable is left as it is under both.
      */
     @RequiresApi(Build.VERSION_CODES.S)
     static final class StripFrost extends Drawable {
@@ -1837,7 +1821,7 @@ public final class TranslucentBars {
             blurWith(blur, wanted);
         }
 
-        /** Copies the band under the strip again and draws it turned over under [tint]. */
+        /** Copies the band under the strip again and draws it straight under [tint]. */
         void update(int tint, int frame) {
             this.frame = frame;
             int width = strip.getWidth();
@@ -1862,18 +1846,17 @@ public final class TranslucentBars {
                 copy = null;
                 blur.endRecording();
             }
-            turnOver(node.beginRecording(width, height), blur, height, tint);
+            layOver(node.beginRecording(width, height), blur, tint);
             node.endRecording();
         }
 
         /**
-         * Draws [blur], the band made {@link #FROST_SCALE} times smaller, back at full size upside
-         * down over [height] pixels, so its top row is at the bottom, then [tint] over it.
+         * Draws [blur], the band made {@link #FROST_SCALE} times smaller, back at full size over the
+         * strip, then [tint] over it.
          */
-        static void turnOver(Canvas canvas, RenderNode blur, int height, int tint) {
+        static void layOver(Canvas canvas, RenderNode blur, int tint) {
             int saved = canvas.save();
-            canvas.translate(0, height);
-            canvas.scale(FROST_SCALE, -FROST_SCALE);
+            canvas.scale(FROST_SCALE, FROST_SCALE);
             canvas.drawRenderNode(blur);
             canvas.restoreToCount(saved);
             canvas.drawColor(tint);
