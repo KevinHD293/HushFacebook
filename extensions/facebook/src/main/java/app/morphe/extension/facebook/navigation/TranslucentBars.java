@@ -942,6 +942,8 @@ public final class TranslucentBars {
         private final List<View> found = new ArrayList<>();
         /** The frost of the strip Facebook paints behind the status bar, or null (#507). */
         Object strip;
+        /** Whether this frame's top bar frost already covers the status bar strip. */
+        private boolean stripUnified;
         private boolean describedNoStrip;
         private boolean describedNothingUnder;
         private long nextLook;
@@ -1014,6 +1016,7 @@ public final class TranslucentBars {
             boolean blurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && window.isHardwareAccelerated();
             // The top of the tab bar's rows on screen, when they're along the bottom.
             int cover = Integer.MAX_VALUE;
+            stripUnified = false;
             boolean stretchLooked = false;
             boolean stretchWaits = false;
             // The view under the top bar, which the strip behind the status bar is frosted from.
@@ -1056,8 +1059,17 @@ public final class TranslucentBars {
                 if (under != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     keepInside(seen, rows, height);
                     float corner = keepInPill(seen, bar, pill);
+                    boolean isTabBar = tabBar.equals(anchor.getClass().getName());
+                    // With liquid glass on, the status bar strip joins the top bar's frost:
+                    // one glass block from the screen's top edge instead of a strip frosted
+                    // apart, whose flipped band mirrored the bar's rim.
+                    boolean joins = holdsTopBar && !tabsBelow && GlassRefraction.on()
+                            && GlassRefraction.supported() && statusBarTop(window) > 0
+                            && !seen.isEmpty();
+                    if (joins) seen.top = 0;
                     if (shown > 0f && !seen.isEmpty()) {
-                        frost(bar, under, seen, shown, corner);
+                        frost(bar, under, seen, shown, corner, rows.height(), isTabBar);
+                        stripUnified |= joins;
                     } else {
                         // Slid or faded out of sight: its frost waits, empty, for it to come back.
                         Frost waiting = (Frost) frosts.get(bar);
@@ -1587,6 +1599,10 @@ public final class TranslucentBars {
          */
         @RequiresApi(Build.VERSION_CODES.S)
         void frostStrip(View window, @Nullable View host, int inset) {
+            if (stripUnified) {
+                if (strip != null) dropStrip();
+                return;
+            }
             View found = host == null ? null : stripOf(window, inset);
             StripFrost frost = (StripFrost) strip;
             if (frost != null && (frost.strip != found || frost.host != host)) {
