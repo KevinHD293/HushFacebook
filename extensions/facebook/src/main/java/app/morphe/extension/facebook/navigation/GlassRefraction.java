@@ -123,6 +123,7 @@ public final class GlassRefraction {
             + "uniform float4 glassTint;\n"
             + "uniform float dimAmount;\n"
             + "uniform float4 tintColor;\n"
+            + "uniform float solidity;\n"
             + "uniform float specStrength;\n"
             + "uniform float2 lightDir;\n"
             + "uniform float rimBandMax;\n"
@@ -192,30 +193,35 @@ public final class GlassRefraction {
             + "  } else {\n"
             + "    col = float3(content.eval(cR).r, content.eval(cG).g, content.eval(cB).b);\n"
             + "  }\n"
-            + "  float lum = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
+            + "  float3 raw = col;\n"
+            + "  float3 graded = col;\n"
+            + "  float lum = dot(graded, float3(0.2126, 0.7152, 0.0722));\n"
             + "  if (satFactor <= 1.0) {\n"
-            + "    col = mix(float3(lum), col, satFactor);\n"
+            + "    graded = mix(float3(lum), graded, satFactor);\n"
             + "  } else {\n"
-            + "    float satNow = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));\n"
+            + "    float satNow = max(graded.r, max(graded.g, graded.b)) - min(graded.r, min(graded.g, graded.b));\n"
             + "    float room = 1.0 - smoothstep(0.2, 0.85, satNow);\n"
             + "    float hl = 1.0 - smoothstep(0.75, 0.98, lum);\n"
             + "    float amount = 1.0 + (satFactor - 1.0) * mix(0.3, 1.0, room * hl);\n"
-            + "    col = clamp(mix(float3(lum), col, amount), float3(0.0), float3(1.0));\n"
+            + "    graded = clamp(mix(float3(lum), graded, amount), float3(0.0), float3(1.0));\n"
             + "  }\n"
             + "  if (adaptiveTint > 0.5) {\n"
-            + "    float lumT = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
+            + "    float lumT = dot(graded, float3(0.2126, 0.7152, 0.0722));\n"
             + "    float e = smoothstep(0.35, 0.75, lumT);\n"
-            + "    col = mix(col, float3(1.0 - e), 0.14 + 0.08 * e);\n"
+            + "    graded = mix(graded, float3(1.0 - e), 0.14 + 0.08 * e);\n"
             + "  } else {\n"
-            + "    col = mix(col, tintColor.rgb, tintColor.a);\n"
+            + "    graded = mix(graded, tintColor.rgb, tintColor.a);\n"
             + "  }\n"
-            + "  col = col * (1.0 - dimAmount);\n"
+            + "  graded = graded * (1.0 - dimAmount);\n"
             + "  if (glassTint.a > 0.002) {\n"
-            + "    float lumTint = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
-            + "    float3 absorbed = col * mix(float3(1.0), glassTint.rgb, 0.85);\n"
+            + "    float lumTint = dot(graded, float3(0.2126, 0.7152, 0.0722));\n"
+            + "    float3 absorbed = graded * mix(float3(1.0), glassTint.rgb, 0.85);\n"
             + "    float3 scattered = glassTint.rgb * (0.38 * (1.0 - lumTint));\n"
-            + "    col = mix(col, clamp(absorbed + scattered, float3(0.0), float3(1.0)), glassTint.a);\n"
+            + "    graded = mix(graded, clamp(absorbed + scattered, float3(0.0), float3(1.0)), glassTint.a);\n"
             + "  }\n"
+            + "  float s = clamp(solidity, 0.0, 1.0);\n"
+            + "  col = mix(raw, graded, s);\n"
+            + "  if (solidity > 1.0) col *= 1.0 - min(0.6, (solidity - 1.0) * 0.3);\n"
             + "  float facing = dot(n, -lightDir);\n"
             + "  float lobeF = pow(max(facing, 0.0), 4.5);\n"
             + "  float lobeB = pow(max(-facing, 0.0), 4.5);\n"
@@ -430,6 +436,10 @@ public final class GlassRefraction {
                 lens.setFloatUniform("glassTint", 0f, 0f, 0f, 0f);
                 lens.setFloatUniform("dimAmount", 0f);
                 lens.setFloatUniform("tintColor", 1f, 1f, 1f, 0f);
+                // Glass opacity is the glass body's solidity, not the layer's
+                // alpha: at 0 the rim still bends and splits colour over a
+                // fully clear interior.
+                lens.setFloatUniform("solidity", opacity() / 100f);
                 lens.setFloatUniform("specStrength", 0.6f * Math.min(bend, 1.5f));
                 lens.setFloatUniform("lightDir", 0.866f, 0.5f);
                 lens.setFloatUniform("rimBandMax", 8f);
@@ -448,7 +458,7 @@ public final class GlassRefraction {
             layer.setPosition(Math.round(nodeLeft), Math.round(nodeTop),
                     Math.round(nodeLeft) + width, Math.round(nodeTop) + height);
             layer.setAlpha(Math.max(0, Math.min(255,
-                    Math.round(alpha * opacity() / 100f * 255))));
+                    Math.round(alpha * (rim ? 1f : opacity() / 100f) * 255))));
             layer.setRenderEffect(RenderEffect.createRuntimeShaderEffect(lens, "content"));
             Canvas recording = layer.beginRecording(width, height);
             try {

@@ -902,6 +902,9 @@ public final class TranslucentBars {
         /** How much of Facebook's alpha it was left with, of 255, so a new Bar opacity shows (#425). */
         int kept = -1;
         int frame;
+        /** The plain colour's own colour to give back, kept while the fill shows white instead. */
+        boolean coloured;
+        int colour;
     }
 
     /** One window's bars, asked as each frame draws. */
@@ -1477,11 +1480,20 @@ public final class TranslucentBars {
                 // Its own state, so a colour Facebook shares between views changes only here.
                 drawn.mutate();
                 fill.facebooks = drawn.getAlpha();
+                if (drawn instanceof ColorDrawable) {
+                    fill.coloured = true;
+                    fill.colour = ((ColorDrawable) drawn).getColor();
+                }
             } else if (fill.left != now) {
                 // Facebook set it again since: what it shows now is Facebook's.
                 fill.facebooks = drawn.getAlpha();
+                if (drawn instanceof ColorDrawable) fill.colour = ((ColorDrawable) drawn).getColor();
             }
             fill.kept = kept;
+            // A plain colour shows as white, the liquid glass's own shade, not Facebook's grey.
+            if (fill.coloured && drawn instanceof ColorDrawable) {
+                ((ColorDrawable) drawn).setColor(0xFFFFFFFF);
+            }
             drawn.setAlpha(seeThrough(fill.facebooks, kept));
             fill.left = reading(drawn);
             fill.frame = frame;
@@ -1523,9 +1535,14 @@ public final class TranslucentBars {
             Logger.printDebug(() -> "See-through bars: gave the bars back");
         }
 
-        /** Facebook's alpha back on [drawn], unless Facebook changed it since. */
+        /** Facebook's alpha and colour back on [drawn], unless Facebook changed it since. */
         private static void giveBack(Drawable drawn, Fill fill) {
-            if (reading(drawn) == fill.left) drawn.setAlpha(fill.facebooks);
+            if (reading(drawn) != fill.left) return;
+            if (fill.coloured && drawn instanceof ColorDrawable) {
+                ((ColorDrawable) drawn).setColor(fill.colour);
+            } else {
+                drawn.setAlpha(fill.facebooks);
+            }
         }
 
         /** Stops this window's bars for good after a failure, giving everything back first. */
