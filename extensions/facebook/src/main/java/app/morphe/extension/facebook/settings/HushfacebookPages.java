@@ -292,6 +292,7 @@ final class HushfacebookPages {
                             + "Glass bend sets how far it bends, Glass opacity how solid it looks.")));
             appearance.addPreference(HushfacebookPreferenceFragment.glassBendRow(context));
             appearance.addPreference(HushfacebookPreferenceFragment.glassOpacityRow(context));
+            appearance.addPreference(HushfacebookPreferenceFragment.glassRainbowRow(context));
             // Asked as each frame of the main screen draws, so a change shows right away (#596).
             appearance.addPreference(toggle(context, Settings.GLASS_TAB_BAR,
                     L10n.t("With Rounded tab bar on, the pill gets a light glass edge and a soft shadow, and the "

@@ -3722,6 +3722,15 @@ public class Settings extends BaseSettings {
             new StringSetting("hushfacebook_glass_opacity", "");
 
     /**
+     * How strong the rainbow rim is, a percent, digits only, blank for the standard amount
+     * ({@link app.morphe.extension.facebook.navigation.GlassRefraction#rainbowPercent}). 0 turns the
+     * chromatic split off and keeps the plain bend. Not a switch. Asked as each frame of the main
+     * screen draws.
+     */
+    public static final StringSetting GLASS_RAINBOW =
+            new StringSetting("hushfacebook_glass_rainbow", "");
+
+    /**
      * Glass tab bar (#596): with Rounded tab bar on, the pill gets a light rim and a soft shadow, and the
      * selected tab's spot slides over to the next tab ({@link app.morphe.extension.facebook.navigation.GlassLook}).
      * Asked as each frame of the main screen draws, so a change shows right away.

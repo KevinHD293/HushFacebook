@@ -257,6 +257,25 @@ public final class GlassRefraction {
     /** What's picked with no Glass opacity saved, in percent. */
     public static final int DEFAULT_OPACITY = 100;
 
+    /** The lowest Rainbow rim a person can pick, in percent: no chromatic split at all. */
+    public static final int MIN_RAINBOW = 0;
+    /** The highest, twice the standard rainbow. */
+    public static final int MAX_RAINBOW = 200;
+    /** What's picked with no Rainbow rim saved, in percent. */
+    public static final int DEFAULT_RAINBOW = 100;
+
+    /** The Rainbow rim [saved] picks, in percent, held to {@link #MIN_RAINBOW} to {@link #MAX_RAINBOW}, or {@link #DEFAULT_RAINBOW} for blank or not a number. */
+    public static int rainbowPercent(@Nullable String saved) {
+        if (saved == null) return DEFAULT_RAINBOW;
+        String text = saved.trim();
+        if (text.isEmpty() || text.length() > 4) return DEFAULT_RAINBOW;
+        try {
+            return Math.max(MIN_RAINBOW, Math.min(MAX_RAINBOW, Integer.parseInt(text)));
+        } catch (NumberFormatException notANumber) {
+            return DEFAULT_RAINBOW;
+        }
+    }
+
     /** [percent] as the multiplier the bend is scaled by, kept inside the row's range. */
     static float scale(int percent) {
         return Math.max(MIN_BEND, Math.min(MAX_BEND, percent)) / 100f;
@@ -338,6 +357,11 @@ public final class GlassRefraction {
         return opacityPercent(Settings.GLASS_OPACITY.get());
     }
 
+    /** The rainbow rim's strength in percent: the Rainbow rim row's, or the standard for none saved. */
+    int rainbow() {
+        return rainbowPercent(Settings.GLASS_RAINBOW.get());
+    }
+
     /**
      * Draws the bend over [box] ([radius] corners) into [canvas], sampling [backdrop], the frost's
      * blurred node drawn at [nodeLeft], [nodeTop] and [width] by [height] in the same coordinates.
@@ -398,7 +422,8 @@ public final class GlassRefraction {
                 lens.setFloatUniform("thickness", Math.max(2f, Math.min(48f, 0.3f * acrossF)));
                 lens.setFloatUniform("refract_px", Math.min(160f, 0.7f * acrossF) * bend);
                 lens.setFloatUniform("falloff", 2f);
-                lens.setFloatUniform("dispersion", 0.30f * Math.min(bend, 1.5f));
+                lens.setFloatUniform("dispersion",
+                        0.30f * Math.min(bend, 1.5f) * rainbow() / 100f);
                 lens.setFloatUniform("rimSoft", 0f);
                 lens.setFloatUniform("satFactor", 1.35f);
                 lens.setFloatUniform("adaptiveTint", 1f);
