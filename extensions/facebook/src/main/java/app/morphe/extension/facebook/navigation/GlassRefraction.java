@@ -103,6 +103,134 @@ public final class GlassRefraction {
     static final float RIM_BAND = 0.42f;
 
     /**
+     * The Zalo mod's liquid-glass lens, ported for the rim: the SDF edge slope drives the bend,
+     * the RGB channels sample at split offsets for chromatic dispersion (the rainbow rim), plus
+     * specular lobes, a saturation lift and adaptive brightening. Same uniforms as MagicAI's
+     * PillGlassDrawable/TabDropletView port; lengths are layer pixels.
+     */
+    private static final String LENS_SHADER = ""
+            + "uniform shader content;\n"
+            + "uniform float2 center;\n"
+            + "uniform float2 size;\n"
+            + "uniform float4 radius;\n"
+            + "uniform float thickness;\n"
+            + "uniform float refract_px;\n"
+            + "uniform float falloff;\n"
+            + "uniform float dispersion;\n"
+            + "uniform float rimSoft;\n"
+            + "uniform float satFactor;\n"
+            + "uniform float adaptiveTint;\n"
+            + "uniform float4 glassTint;\n"
+            + "uniform float dimAmount;\n"
+            + "uniform float4 tintColor;\n"
+            + "uniform float specStrength;\n"
+            + "uniform float2 lightDir;\n"
+            + "uniform float rimBandMax;\n"
+            + "uniform float refractDir;\n"
+            + "uniform float press;\n"
+            + "uniform float2 touchPos;\n"
+            + "uniform float touchAmp;\n"
+            + "uniform float2 sampleLo;\n"
+            + "uniform float2 sampleHi;\n"
+            + "float sdfRect(float2 p, float4 r) {\n"
+            + "  r.xy = (p.x > 0.0) ? r.xy : r.zw;\n"
+            + "  r.x  = (p.y > 0.0) ? r.x  : r.y;\n"
+            + "  float2 q = abs(p) - size + r.x;\n"
+            + "  return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r.x;\n"
+            + "}\n"
+            + "half4 main(float2 fragCoord) {\n"
+            + "  float2 p = fragCoord - center;\n"
+            + "  float d = sdfRect(p, radius);\n"
+            + "  float cov = clamp(0.5 - d / 1.5, 0.0, 1.0);\n"
+            + "  if (cov <= 0.004) return half4(0.0);\n"
+            + "  float2 n = float2(\n"
+            + "    sdfRect(p + float2(1.0, 0.0), radius) - sdfRect(p - float2(1.0, 0.0), radius),\n"
+            + "    sdfRect(p + float2(0.0, 1.0), radius) - sdfRect(p - float2(0.0, 1.0), radius)\n"
+            + "  );\n"
+            + "  float nLen = length(n);\n"
+            + "  n = nLen > 0.0001 ? n / nLen : float2(0.0, -1.0);\n"
+            + "  float t = clamp(-d / max(thickness, 1.0), 0.0, 1.0);\n"
+            + "  float edge = 1.0 - t;\n"
+            + "  float slope;\n"
+            + "  if (falloff > 0.001) {\n"
+            + "    float gB = pow(5.0, -falloff);\n"
+            + "    slope = (pow(1.0 + 4.0 * t, -falloff) - gB) / (1.0 - gB);\n"
+            + "  } else {\n"
+            + "    slope = edge * edge;\n"
+            + "  }\n"
+            + "  float refr = refract_px * (1.0 + 0.6 * press);\n"
+            + "  float2 offset = n * (refractDir * slope * refr);\n"
+            + "  if (touchAmp > 0.001) {\n"
+            + "    float2 tp = p - touchPos;\n"
+            + "    float tr = length(tp);\n"
+            + "    float sigma = max(max(size.x, size.y), 1.0);\n"
+            + "    float bump = touchAmp * exp(-(tr * tr) / (sigma * sigma * 0.30));\n"
+            + "    if (tr > 1.0) offset -= (tp / tr) * (bump * refr * 0.5);\n"
+            + "  }\n"
+            + "  float2 cR = fragCoord + offset * (1.0 - dispersion * slope);\n"
+            + "  float2 cG = fragCoord + offset;\n"
+            + "  float2 cB = fragCoord + offset * (1.0 + dispersion * slope);\n"
+            + "  float2 lo = sampleLo;\n"
+            + "  float2 hi = sampleHi;\n"
+            + "  cR = clamp(cR, lo, hi);\n"
+            + "  cG = clamp(cG, lo, hi);\n"
+            + "  cB = clamp(cB, lo, hi);\n"
+            + "  float3 col;\n"
+            + "  if (rimSoft > 0.01 && slope > 0.001) {\n"
+            + "    float2 sm = n * (rimSoft * slope);\n"
+            + "    float2 cR1 = clamp(cR - sm, lo, hi);\n"
+            + "    float2 cR2 = clamp(cR + sm, lo, hi);\n"
+            + "    float2 cG1 = clamp(cG - sm, lo, hi);\n"
+            + "    float2 cG2 = clamp(cG + sm, lo, hi);\n"
+            + "    float2 cB1 = clamp(cB - sm, lo, hi);\n"
+            + "    float2 cB2 = clamp(cB + sm, lo, hi);\n"
+            + "    col = float3(\n"
+            + "      (content.eval(cR).r + content.eval(cR1).r + content.eval(cR2).r) / 3.0,\n"
+            + "      (content.eval(cG).g + content.eval(cG1).g + content.eval(cG2).g) / 3.0,\n"
+            + "      (content.eval(cB).b + content.eval(cB1).b + content.eval(cB2).b) / 3.0\n"
+            + "    );\n"
+            + "  } else {\n"
+            + "    col = float3(content.eval(cR).r, content.eval(cG).g, content.eval(cB).b);\n"
+            + "  }\n"
+            + "  float lum = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
+            + "  if (satFactor <= 1.0) {\n"
+            + "    col = mix(float3(lum), col, satFactor);\n"
+            + "  } else {\n"
+            + "    float satNow = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));\n"
+            + "    float room = 1.0 - smoothstep(0.2, 0.85, satNow);\n"
+            + "    float hl = 1.0 - smoothstep(0.75, 0.98, lum);\n"
+            + "    float amount = 1.0 + (satFactor - 1.0) * mix(0.3, 1.0, room * hl);\n"
+            + "    col = clamp(mix(float3(lum), col, amount), float3(0.0), float3(1.0));\n"
+            + "  }\n"
+            + "  if (adaptiveTint > 0.5) {\n"
+            + "    float lumT = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
+            + "    float e = smoothstep(0.35, 0.75, lumT);\n"
+            + "    col = mix(col, float3(1.0 - e), 0.14 + 0.08 * e);\n"
+            + "  } else {\n"
+            + "    col = mix(col, tintColor.rgb, tintColor.a);\n"
+            + "  }\n"
+            + "  col = col * (1.0 - dimAmount);\n"
+            + "  if (glassTint.a > 0.002) {\n"
+            + "    float lumTint = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
+            + "    float3 absorbed = col * mix(float3(1.0), glassTint.rgb, 0.85);\n"
+            + "    float3 scattered = glassTint.rgb * (0.38 * (1.0 - lumTint));\n"
+            + "    col = mix(col, clamp(absorbed + scattered, float3(0.0), float3(1.0)), glassTint.a);\n"
+            + "  }\n"
+            + "  float facing = dot(n, -lightDir);\n"
+            + "  float lobeF = pow(max(facing, 0.0), 4.5);\n"
+            + "  float lobeB = pow(max(-facing, 0.0), 4.5);\n"
+            + "  float bandW = clamp(thickness * 0.3, 2.0, rimBandMax);\n"
+            + "  float glowIn = clamp((-d - 1.0) / 2.0, 0.0, 1.0);\n"
+            + "  float glow = glowIn * pow(clamp(1.0 - (-d - 3.0) / bandW, 0.0, 1.0), 1.5) * cov;\n"
+            + "  float hair = clamp(1.0 - abs(d + 1.0) / 2.0, 0.0, 1.0) * cov;\n"
+            + "  float spec = (hair * 0.70 * (lobeF + lobeB) + glow * 0.10 * lobeF)\n"
+            + "               * specStrength * (1.0 - 0.35 * press);\n"
+            + "  col += float3(spec);\n"
+            + "  col = clamp(col, float3(0.0), float3(1.0));\n"
+            + "  return half4(half3(col * cov), half(cov));\n"
+            + "}\n";
+
+    /**
      * How far in from the edge the rim samples the backdrop for a point [depth] in from it, in a
      * band [band] deep: past the band, the point itself, and within it, the mirror image across
      * the band's inner line, so the edge shows what's 2 x [band] in and the order runs backwards.
@@ -243,10 +371,12 @@ public final class GlassRefraction {
                 || !canvas.isHardwareAccelerated()) {
             return false;
         }
+        float bend = scale(percent());
+        if (rim && bend <= 0f) return false;
         try {
             RuntimeShader lens = shader;
             if (lens == null) {
-                lens = new RuntimeShader(rim ? RIM_SHADER : SHADER);
+                lens = new RuntimeShader(rim ? LENS_SHADER : SHADER);
                 shader = lens;
             }
             RenderNode layer = node;
@@ -254,12 +384,39 @@ public final class GlassRefraction {
                 layer = new RenderNode(rim ? "hushfacebook-glass-rim" : "hushfacebook-glass-lens");
                 node = layer;
             }
-            lens.setFloatUniform("box", box.left, box.top, box.right, box.bottom);
-            lens.setFloatUniform("radius", Math.max(0f, radius));
             if (rim) {
-                lens.setFloatUniform("band", bandShare(percent()) * across / 2f);
+                // Zalo lens: bevel band and max bend scale with the glass's
+                // shorter side ([across]); the bend slider scales refraction,
+                // dispersion and specular together.
+                float rad = Math.max(0f, radius);
+                float acrossF = Math.max(1f, across);
+                lens.setFloatUniform("center",
+                        (box.left + box.right) * 0.5f, (box.top + box.bottom) * 0.5f);
+                lens.setFloatUniform("size",
+                        (box.right - box.left) * 0.5f, (box.bottom - box.top) * 0.5f);
+                lens.setFloatUniform("radius", rad, rad, rad, rad);
+                lens.setFloatUniform("thickness", Math.max(2f, Math.min(48f, 0.3f * acrossF)));
+                lens.setFloatUniform("refract_px", Math.min(160f, 0.7f * acrossF) * bend);
+                lens.setFloatUniform("falloff", 2f);
+                lens.setFloatUniform("dispersion", 0.30f * Math.min(bend, 1.5f));
+                lens.setFloatUniform("rimSoft", 0f);
+                lens.setFloatUniform("satFactor", 1.35f);
+                lens.setFloatUniform("adaptiveTint", 1f);
+                lens.setFloatUniform("glassTint", 0f, 0f, 0f, 0f);
+                lens.setFloatUniform("dimAmount", 0f);
+                lens.setFloatUniform("tintColor", 1f, 1f, 1f, 0f);
+                lens.setFloatUniform("specStrength", 0.6f * Math.min(bend, 1.5f));
+                lens.setFloatUniform("lightDir", 0.866f, 0.5f);
+                lens.setFloatUniform("rimBandMax", 8f);
+                lens.setFloatUniform("refractDir", -1f);
+                lens.setFloatUniform("press", 0f);
+                lens.setFloatUniform("touchPos", 0f, 0f);
+                lens.setFloatUniform("touchAmp", 0f);
+                lens.setFloatUniform("sampleLo", 0f, 0f);
+                lens.setFloatUniform("sampleHi", width, height);
             } else {
-                float bend = scale(percent());
+                lens.setFloatUniform("box", box.left, box.top, box.right, box.bottom);
+                lens.setFloatUniform("radius", Math.max(0f, radius));
                 lens.setFloatUniform("centre", centre(bend));
                 lens.setFloatUniform("rim", rimBend(bend));
             }
