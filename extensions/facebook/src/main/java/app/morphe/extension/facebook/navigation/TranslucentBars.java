@@ -1491,9 +1491,14 @@ public final class TranslucentBars {
                 if (drawn instanceof ColorDrawable) fill.colour = ((ColorDrawable) drawn).getColor();
             }
             fill.kept = kept;
-            // A plain colour shows as white, the liquid glass's own shade, not Facebook's grey.
+            // A plain colour shows as white, the liquid glass's own shade, not Facebook's grey —
+            // but only in a light theme: forced white in a dark one flashes as a pale strip when
+            // the bar changes state, so a dark fill keeps Facebook's own shade.
             if (fill.coloured && drawn instanceof ColorDrawable) {
-                ((ColorDrawable) drawn).setColor(0xFFFFFFFF);
+                int own = fill.colour;
+                boolean light = Color.red(own) * 299 + Color.green(own) * 587 + Color.blue(own) * 114
+                        > 128 * 1000;
+                ((ColorDrawable) drawn).setColor(light ? 0xFFFFFFFF : own);
             }
             drawn.setAlpha(seeThrough(fill.facebooks, kept));
             fill.left = reading(drawn);
@@ -1783,9 +1788,10 @@ public final class TranslucentBars {
      * The frost of the strip Facebook paints behind the status bar (#507), in the strip's overlay.
      * No part of the feed runs behind the strip to copy, so it takes the band of [host], the view
      * under the top bar, just below the strip and as tall as it, blurred as a bar's frost is and
-     * laid straight: turned over, the band's content read as the top bar's rim reflected in a
-     * mirror. The strip's own colour goes over it as see-through as a frosted bar's fill, and
-     * Facebook's drawable is left as it is under both.
+     * drawn turned over: the band's top row lies along the strip's bottom edge, against the top
+     * bar's frost, which starts from that same row, so the two blurs meet without a seam. The
+     * strip's own colour goes over it as see-through as a frosted bar's fill, and Facebook's
+     * drawable is left as it is under both.
      */
     @RequiresApi(Build.VERSION_CODES.S)
     static final class StripFrost extends Drawable {
@@ -1821,7 +1827,7 @@ public final class TranslucentBars {
             blurWith(blur, wanted);
         }
 
-        /** Copies the band under the strip again and draws it straight under [tint]. */
+        /** Copies the band under the strip again and draws it turned over under [tint]. */
         void update(int tint, int frame) {
             this.frame = frame;
             int width = strip.getWidth();
@@ -1846,17 +1852,18 @@ public final class TranslucentBars {
                 copy = null;
                 blur.endRecording();
             }
-            layOver(node.beginRecording(width, height), blur, tint);
+            turnOver(node.beginRecording(width, height), blur, height, tint);
             node.endRecording();
         }
 
         /**
-         * Draws [blur], the band made {@link #FROST_SCALE} times smaller, back at full size over the
-         * strip, then [tint] over it.
+         * Draws [blur], the band made {@link #FROST_SCALE} times smaller, back at full size upside
+         * down over [height] pixels, so its top row is at the bottom, then [tint] over it.
          */
-        static void layOver(Canvas canvas, RenderNode blur, int tint) {
+        static void turnOver(Canvas canvas, RenderNode blur, int height, int tint) {
             int saved = canvas.save();
-            canvas.scale(FROST_SCALE, FROST_SCALE);
+            canvas.translate(0, height);
+            canvas.scale(FROST_SCALE, -FROST_SCALE);
             canvas.drawRenderNode(blur);
             canvas.restoreToCount(saved);
             canvas.drawColor(tint);
