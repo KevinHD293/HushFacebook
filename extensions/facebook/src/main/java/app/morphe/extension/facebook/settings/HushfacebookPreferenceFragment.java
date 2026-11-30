@@ -3342,6 +3342,22 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         return L10n.f("Pictures on reels show at %1$s dp.", chosen);
     }
 
+    /** Liquid glass's Rainbow rim row. */
+    static ValueRows.PercentRow glassRainbowRow(Context context) {
+        return percentRow(context, Settings.GLASS_RAINBOW, L10n.t("Rainbow rim"),
+                L10n.f("How strong the colored rim is at the liquid glass's edge, in percent, from %1$s "
+                        + "to %2$s. 0 keeps the plain bend with no color split. Leave it blank for %3$s.",
+                        GlassRefraction.MIN_RAINBOW, GlassRefraction.MAX_RAINBOW,
+                        GlassRefraction.DEFAULT_RAINBOW),
+                GlassRefraction.DEFAULT_RAINBOW, HushfacebookPreferenceFragment::glassRainbowSummary);
+    }
+
+    /** What the Rainbow rim row says for [text], the digits typed there. */
+    static String glassRainbowSummary(String text) {
+        return L10n.f("The liquid glass's rim splits %1$s percent of its standard rainbow.",
+                GlassRefraction.rainbowPercent(text));
+    }
+
     /** What the Emoji after the logo row says for [text], the emoji typed there. */
     static String logoEmojiSummary(String text) {
         String shown = LogoEmoji.clean(text);

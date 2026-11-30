@@ -296,6 +296,15 @@ final class HushfacebookPages {
                             + "the bottom of the screen, with a soft highlight behind the tab you're on.")));
             appearance.addPreference(HushfacebookPreferenceFragment.tabBarWidthRow(context));
             appearance.addPreference(HushfacebookPreferenceFragment.tabBarHeightRow(context));
+            // Asked as each frame of the main screen draws too, so a change shows right away.
+            // Needs See-through bars for the frost to bend, and Android 13 for the shader.
+            appearance.addPreference(toggle(context, Settings.LIQUID_GLASS_BARS,
+                    L10n.t("On Android 13 and newer, with See-through bars on, the blur at a bar's edge bends "
+                            + "like liquid glass, and the spot behind the selected tab magnifies what's under it. "
+                            + "Glass bend sets how far it bends, Glass opacity how solid it looks.")));
+            appearance.addPreference(HushfacebookPreferenceFragment.glassBendRow(context));
+            appearance.addPreference(HushfacebookPreferenceFragment.glassOpacityRow(context));
+            appearance.addPreference(HushfacebookPreferenceFragment.glassRainbowRow(context));
             // Asked as each frame of the main screen draws, so a change shows right away (#596).
             appearance.addPreference(toggle(context, Settings.GLASS_TAB_BAR,
                     L10n.t("With Rounded tab bar on, the pill gets a light glass edge and a soft shadow, and the "

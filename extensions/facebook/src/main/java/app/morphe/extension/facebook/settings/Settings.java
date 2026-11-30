@@ -3840,6 +3840,42 @@ public class Settings extends BaseSettings {
             new StringSetting("hushfacebook_tab_bar_height", "");
 
     /**
+     * The see-through bars bend light like liquid glass: the blur at a bar's edge mirrors the way
+     * the edge of real glass does, and the rounded tab bar's spot behind the selected tab
+     * magnifies it a little, on Android 13 and newer
+     * ({@link app.morphe.extension.facebook.navigation.GlassRefraction}). Needs See-through bars for the
+     * frost to bend. Asked as each frame of the main screen draws, so a change shows right away.
+     */
+    public static final BooleanSetting LIQUID_GLASS_BARS =
+            new BooleanSetting("hushfacebook_liquid_glass_bars", FALSE);
+
+    /**
+     * How far the liquid glass bends, a percent, digits only, blank for the standard amount
+     * ({@link app.morphe.extension.facebook.navigation.GlassRefraction#bendPercent}). Not a switch.
+     * Asked as each frame of the main screen draws.
+     */
+    public static final StringSetting GLASS_BEND =
+            new StringSetting("hushfacebook_glass_bend", "");
+
+    /**
+     * How solid the liquid glass looks, a percent, digits only, blank for the standard amount
+     * ({@link app.morphe.extension.facebook.navigation.GlassRefraction#opacityPercent}). Under 100
+     * it lets more of the frost through, over 100 it lays the bend on thicker. Not a switch. Asked
+     * as each frame of the main screen draws.
+     */
+    public static final StringSetting GLASS_OPACITY =
+            new StringSetting("hushfacebook_glass_opacity", "");
+
+    /**
+     * How strong the rainbow rim is, a percent, digits only, blank for the standard amount
+     * ({@link app.morphe.extension.facebook.navigation.GlassRefraction#rainbowPercent}). 0 turns the
+     * chromatic split off and keeps the plain bend. Not a switch. Asked as each frame of the main
+     * screen draws.
+     */
+    public static final StringSetting GLASS_RAINBOW =
+            new StringSetting("hushfacebook_glass_rainbow", "");
+
+    /**
      * Glass tab bar (#596): with Rounded tab bar on, the pill gets a light rim and a soft shadow, and the
      * selected tab's spot slides over to the next tab ({@link app.morphe.extension.facebook.navigation.GlassLook}).
      * Asked as each frame of the main screen draws, so a change shows right away.
