@@ -141,6 +141,8 @@ internal const val SMOOTHS_BAR = "$PROGRESS_BAR->smoothsBar()Z"
 internal const val BAR_WAIT_MS = "$PROGRESS_BAR->barWaitMs()J"
 internal const val LIFTS_FOOTER = "$PROGRESS_BAR->liftsFooter()Z"
 internal const val FOOTER_MADE = "$PROGRESS_BAR->footerMade(Ljava/lang/Object;)V"
+internal const val FOOTER_STATUS = "$PROGRESS_BAR->footerStatus(Ljava/lang/Object;)V"
+internal const val PLAYING_ROOM = "$PROGRESS_BAR->playingRoom(F)F"
 
 /** The extension's stub the patch fills with a call to [FOOTER_LIFT_HELPER]. */
 internal const val LIFT_FOOTER_STUB = "liftFooter"
@@ -186,6 +188,12 @@ internal const val END_SCROLL_STUB = "endScroll"
 
 /** The helper the patch adds to the scrubber base, which [END_SCROLL_STUB] calls. */
 internal const val END_SCROLL_HELPER = "hushfacebookEndScroll"
+
+/** The extension's stub the patch fills with the registry's hand-over of the reel a scrubber holds (#632). */
+internal const val HAND_OVER_HELD_STUB = "handOverHeld"
+
+/** The helper the patch adds to the scrubber base, which [HAND_OVER_HELD_STUB] calls. */
+internal const val HAND_OVER_HELD_HELPER = "hushfacebookHandOverHeld"
 internal const val BAR_RELEASED = "$PROGRESS_BAR->barReleased(Ljava/lang/Object;Landroid/view/View;)V"
 internal const val SEEK_BAR_LISTENER = "Landroid/widget/SeekBar\$OnSeekBarChangeListener;"
 internal const val ON_STOP_TRACKING = "onStopTrackingTouch(Landroid/widget/SeekBar;)V"
@@ -452,6 +460,8 @@ val keepProgressBarPatch = patch(
         load.method.freeLocalsAt(PATCH, load.at, 3)
         val holderClear = holderClear(progress.base, returns)
         holderClear.method.freeLocalsAt(PATCH, holderClear.store, 2, targets = listOf(holderClear.store + 1))
+        // #632: the extension has the registry hand a scrubber that reloaded on its reel that reel again.
+        val held = heldHandOver(progress.base, load, returns) { classDefByOrNull(it) }
         // Only a mount of the base's own is run virtually, so only then can a class extending it skip it.
         val baseMount = another.mount.definingClass == progress.base.type
         val delay = frameDelay(progress)
@@ -476,6 +486,7 @@ val keepProgressBarPatch = patch(
         val mountHolders = mutableListOf<ClassDef>()
         val scrubberSubclasses = mutableListOf<ClassDef>()
         val barListeners = mutableListOf<ClassDef>()
+        val liftSites = mutableListOf<PlayingLift>()
         // Each list wants a class naming one of these: the scrubber it extends, the listener it
         // implements, a field's type, the updater its constructor takes, or a type in the signature
         // of a method it shares with the scrubber or the base. A folded updater or a signature of
@@ -494,6 +505,7 @@ val keepProgressBarPatch = patch(
             if (SEEK_BAR_LISTENER in it.interfaces) barListeners += it
             if (takesUpdater(it, updater)) controllers += it
             if (it.fields.any { field -> field.type == status.type }) statusOwners += it
+            liftSites += playingLifts(it, status)
             if (it.fields.any { field -> field.type == FUNCTION1 }) visibilityOwners += it
             if (lengthChecks != null && it.type != checksOwner.type &&
                 it.methods.any { method -> method.sameAs(lengthChecks.minimum) || method.sameAs(lengthChecks.short) }
@@ -507,6 +519,7 @@ val keepProgressBarPatch = patch(
         val footer = statusHolder(statusOwners, status)
         checkFooterLift(statusOwners.first { it.type == footer.type }, footer)
         val footerSeek = footerSeek(visibilityOwners, visibility)
+        if (liftSites.isEmpty()) refuse("no Reels footer column adds its paused lift after testing for ${status.visible}")
         if (classDefByOrNull(PROGRESS_BAR)?.methods?.any(::isLiftFooterStub) != true) {
             refuse("$PROGRESS_BAR has no static boolean $LIFT_FOOTER_STUB(Object)")
         }
@@ -618,10 +631,15 @@ val keepProgressBarPatch = patch(
             liftsWhenAsked(footer, status)
         }
         fillFooterLift(footer)
+        // A later site's hooks go in first, so an earlier one's indices in the same method hold.
+        for (site in liftSites.sortedByDescending { it.test }) {
+            mutableClassDefBy(site.type).methods.single { it.sameAs(site.method) }.roomWhilePlaying(site)
+        }
         mutableClassDefBy(footerSeek.type).methods.single { it.sameAs(footerSeek.method) }.keepsOverlayOnPress(footerSeek, visibility)
         fillUpdateAgain(progress)
         fillEndScroll(progress, scroll)
         fillHandOverAgain(returns, another)
+        fillHandOverHeld(progress.base.type, held, returns, load)
         if (plugin != null && sizes != null) {
             mutableClassDefBy(plugin.type).methods.single { it.sameAs(sizes.shrink) }
                 .fullSizeInstead(plugin.type, sizes.fullSize)
@@ -2962,6 +2980,227 @@ internal fun BytecodePatchContext.fillHandOverAgain(returns: RegistryReturns, an
 }
 
 /**
+ * What the scrubber base's helper for #632 needs to run the registry's hand-over on a scrubber of its
+ * own: the load's way to the registry, a static from the scrubber to a context ([context]) and a static
+ * from that context and the registry's id ([id]) to the registry ([lookup]); the registry's hide flag
+ * ([hideFlag]); and the fields of the base, or a class it extends, holding the registry's arguments:
+ * the session, the reel, the host, the surface, the player origin and the reel's index (an Integer).
+ */
+internal class HeldHandOver(
+    val context: String,
+    val lookup: String,
+    val id: Int,
+    val hideFlag: String,
+    val session: String,
+    val reel: String,
+    val host: String,
+    val surface: String,
+    val origin: String,
+    val index: String,
+)
+
+/**
+ * Finds the [HeldHandOver] for [base], whose [load] stores the scrubber's own holder as the registry's
+ * default, and whose registry hands a reel over in [returns]' method. The registry is the one the load
+ * stores in: a cast of what a static `(Context, int)` call answers on a constant and on what a static
+ * `(View)` call answers on the scrubber. The reel, host and index fields are the ones the registry stores
+ * its arguments in (the index boxed), and the session, surface and origin fields the one field of each
+ * argument's type in [base] and the classes it extends that [classOf] has. Refuses unless each part is
+ * there once and every field is public or [base]'s own.
+ */
+internal fun heldHandOver(base: ClassDef, load: ScrubberLoad, returns: RegistryReturns, classOf: (String) -> ClassDef?): HeldHandOver {
+    val method = load.method
+    val where = "${method.definingClass}->${method.name}"
+    if (!AccessFlags.PUBLIC.isSet(base.accessFlags)) refuse("${base.type}, which the extension calls for the registry's hand-over, isn't public")
+    val code = method.implementation!!.instructions.toList()
+    val registryType = returns.method.definingClass
+    val types = returns.method.parameterTypes.map(CharSequence::toString)
+    val registryAccess = returns.method.accessFlags
+    if (types.size != HAND_OVER_PARAMETERS || types[0] != "Landroid/content/Context;" || types[6] != "Ljava/lang/Integer;" || types[7] != "I" ||
+        returns.method.returnType != "V" || AccessFlags.STATIC.isSet(registryAccess) || AccessFlags.PRIVATE.isSet(registryAccess) ||
+        returns.method.name == "<init>"
+    ) {
+        refuse("$registryType->${returns.method.name} is no longer a void (Context, ..., Integer, int) method the scrubber can call")
+    }
+    fun writer(at: Int, register: Int, opcode: Opcode) =
+        method.writersReaching(at, register).singleOrNull()?.takeIf { it > 0 && code[it].opcode == opcode }
+    val store = code.indices.singleOrNull { code[it].opcode == Opcode.IPUT_OBJECT && code[it].reference() == returns.defaultHolder }
+        ?: refuse("$where no longer stores the registry's default holder ${returns.defaultHolder} once")
+    val registry = (code[store] as TwoRegisterInstruction).registerB
+    val cast = writer(store, registry, Opcode.CHECK_CAST)?.takeIf { code[it].reference() == registryType }
+        ?: refuse("$where no longer stores its holder in a $registryType it has just cast")
+    val found = writer(cast, registry, Opcode.MOVE_RESULT_OBJECT) ?: refuse("$where no longer casts a call's answer as the registry")
+    val lookupCall = code[found - 1] as? FiveRegisterInstruction
+    val lookup = (code[found - 1] as? ReferenceInstruction)?.reference as? MethodReference
+    if (code[found - 1].opcode != Opcode.INVOKE_STATIC || lookupCall == null || lookupCall.registerCount != 2 || lookup == null ||
+        lookup.parameterTypes.map(CharSequence::toString) != listOf("Landroid/content/Context;", "I") || lookup.returnType != "Ljava/lang/Object;"
+    ) {
+        refuse("$where no longer finds the registry with a static (Context, int) call")
+    }
+    val idAt = method.writersReaching(found - 1, lookupCall.registerD).singleOrNull()
+    val id = idAt?.takeIf { it >= 0 && code[it].opcode in setOf(Opcode.CONST_4, Opcode.CONST_16, Opcode.CONST, Opcode.CONST_HIGH16) }
+        ?.let { (code[it] as NarrowLiteralInstruction).narrowLiteral }
+        ?: refuse("$where no longer asks for the registry by a constant id")
+    val contextAt = writer(found - 1, lookupCall.registerC, Opcode.MOVE_RESULT_OBJECT)
+        ?: refuse("$where no longer asks for the registry with a context a call answers")
+    val contextCall = code[contextAt - 1] as? FiveRegisterInstruction
+    val context = (code[contextAt - 1] as? ReferenceInstruction)?.reference as? MethodReference
+    val self = method.implementation!!.registerCount - 1 -
+        method.parameterTypes.map { if (it.toString() == "J" || it.toString() == "D") 2 else 1 }.sum()
+    if (code[contextAt - 1].opcode != Opcode.INVOKE_STATIC || contextCall == null || contextCall.registerCount != 1 || context == null ||
+        context.parameterTypes.map(CharSequence::toString) != listOf("Landroid/view/View;") || context.returnType != "Landroid/content/Context;" ||
+        contextCall.registerC != self || method.writersReaching(contextAt - 1, self) != listOf(-1)
+    ) {
+        refuse("$where no longer takes the registry's context from the scrubber with a static (View) call")
+    }
+
+    val registryCode = returns.method.implementation!!.instructions.toList()
+    val hideFlag = registryCode[returns.test - 1].reference()?.takeIf { it.substringBefore("->") == registryType }
+        ?: refuse("$registryType's hide flag is no longer a field of its own")
+    val hideField = classOf(registryType)?.fields?.singleOrNull { "${it.definingClass}->${it.name}:${it.type}" == hideFlag }
+        ?: refuse("$hideFlag, $registryType's hide flag, went missing")
+    val basePackage = base.type.substringBeforeLast('/')
+    fun reachable(flags: Int, owner: String) = owner == base.type || !AccessFlags.PRIVATE.isSet(flags) &&
+        (AccessFlags.PUBLIC.isSet(flags) || AccessFlags.PROTECTED.isSet(flags) || owner.substringBeforeLast('/') == basePackage)
+    if (!reachable(hideField.accessFlags, registryType)) refuse("$hideFlag, $registryType's hide flag, isn't for the scrubber to read")
+    val chain = generateSequence(base) { owner -> owner.superclass?.let(classOf) }.take(32).toList()
+    val owners = chain.map { it.type }.toSet()
+    fun usable(field: String, what: String): String {
+        val owner = chain.firstOrNull { it.type == field.substringBefore("->") }
+        val declared = owner?.fields?.singleOrNull { "${it.definingClass}->${it.name}:${it.type}" == field }
+            ?: refuse("$field, the scrubber's $what, isn't a field of ${base.type} or a class it extends")
+        if (AccessFlags.STATIC.isSet(declared.accessFlags)) refuse("$field, the scrubber's $what, is static")
+        if (!reachable(declared.accessFlags, declared.definingClass)) refuse("$field, the scrubber's $what, isn't for the scrubber to read")
+        return field
+    }
+    fun onlyField(type: String, what: String): String {
+        val fields = chain.flatMap { owner -> owner.fields.filter { !AccessFlags.STATIC.isSet(it.accessFlags) && it.type == type } }
+        val field = fields.singleOrNull()
+            ?: refuse("${base.type} and the classes it extends hold ${fields.size} field(s) of $type for the scrubber's $what, expected one")
+        return usable("${field.definingClass}->${field.name}:${field.type}", what)
+    }
+    val first = returns.method.implementation!!.registerCount - HAND_OVER_PARAMETERS
+    fun unchanged(at: Int, register: Int) = returns.method.writersReaching(at, register) == listOf(-1)
+    fun stored(argument: Int, what: String): String {
+        val register = first + argument
+        val fields = registryCode.indices.filter { at ->
+            registryCode[at].opcode == Opcode.IPUT_OBJECT && (registryCode[at] as TwoRegisterInstruction).registerA == register &&
+                unchanged(at, register)
+        }.mapNotNull { registryCode[it].reference() }
+            .filter { it.substringBefore("->") in owners && it.substringAfter(":") == types[argument] }.distinct()
+        val field = fields.singleOrNull()
+            ?: refuse("${registryType}->${returns.method.name} stores its $what in ${fields.size} field(s) of the scrubber, expected one")
+        return usable(field, what)
+    }
+    val index = first + HAND_OVER_PARAMETERS - 1
+    val boxes = registryCode.indices.filter { at ->
+        val field = registryCode[at].reference()
+        if (registryCode[at].opcode != Opcode.IPUT_OBJECT || field == null || field.substringBefore("->") !in owners ||
+            field.substringAfter(":") != "Ljava/lang/Integer;"
+        ) {
+            return@filter false
+        }
+        val result = returns.method.writersReaching(at, (registryCode[at] as TwoRegisterInstruction).registerA).singleOrNull()
+        val box = result?.let { registryCode.getOrNull(it - 1) }
+        result != null && registryCode[result].opcode == Opcode.MOVE_RESULT_OBJECT && box != null && box.opcode == Opcode.INVOKE_STATIC &&
+            box.reference() == "Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;" &&
+            (box as FiveRegisterInstruction).registerC == index && unchanged(result - 1, index)
+    }.mapNotNull { registryCode[it].reference() }.distinct()
+    val boxed = boxes.singleOrNull()
+        ?: refuse("${registryType}->${returns.method.name} stores its reel's index boxed in ${boxes.size} field(s) of the scrubber, expected one")
+    return HeldHandOver(
+        context = context.toString(),
+        lookup = lookup.toString(),
+        id = id,
+        hideFlag = hideFlag,
+        session = onlyField(types[1], "session"),
+        reel = stored(2, "reel"),
+        host = stored(3, "host"),
+        surface = onlyField(types[4], "surface"),
+        origin = onlyField(types[5], "player origin"),
+        index = usable(boxed, "reel's index"),
+    )
+}
+
+/** Whether [method] is the extension's [HAND_OVER_HELD_STUB]: static, void, taking one Object. */
+internal fun isHandOverHeldStub(method: Method) = method.name == HAND_OVER_HELD_STUB &&
+    AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == "V" &&
+    method.parameterTypes.map(CharSequence::toString) == listOf("Ljava/lang/Object;")
+
+/**
+ * The helper on the scrubber base for #632: the registry's hand-over of the reel the scrubber it's
+ * handed holds, run as the registry runs it on a swipe, on the scrubber's own session, reel, host,
+ * surface, origin and index with no key, so the registry takes its default holder, which is the
+ * scrubber's own for the call and what it was after. A registry with its hide flag set, or a scrubber
+ * with no reel, surface or player origin to hand over, is left alone.
+ * Ten locals: the registry and its nine arguments' worth in v0 to v8, the old default in v9.
+ */
+internal fun handOverHeldHelper(base: String, held: HeldHandOver, returns: RegistryReturns, load: ScrubberLoad): MutableMethod {
+    val registry = returns.method
+    return ImmutableMethod(
+        base,
+        HAND_OVER_HELD_HELPER,
+        listOf(ImmutableMethodParameter("Ljava/lang/Object;", null, null)),
+        "V",
+        AccessFlags.PUBLIC.value or AccessFlags.STATIC.value,
+        null,
+        null,
+        MutableMethodImplementation(11),
+    ).toMutable().apply {
+        addInstructionsWithLabels(
+            0,
+            """
+                check-cast p0, $base
+                invoke-static { p0 }, ${held.context}
+                move-result-object v1
+                const v0, ${held.id}
+                invoke-static { v1, v0 }, ${held.lookup}
+                move-result-object v0
+                check-cast v0, ${registry.definingClass}
+                iget-boolean v2, v0, ${held.hideFlag}
+                if-nez v2, :hidden
+                iget-object v2, p0, ${held.session}
+                iget-object v3, p0, ${held.reel}
+                if-eqz v3, :hidden
+                iget-object v4, p0, ${held.host}
+                iget-object v5, p0, ${held.surface}
+                if-eqz v5, :hidden
+                iget-object v6, p0, ${held.origin}
+                if-eqz v6, :hidden
+                const/4 v7, 0x0
+                iget-object v8, p0, ${held.index}
+                if-eqz v8, :first
+                invoke-virtual { v8 }, Ljava/lang/Integer;->intValue()I
+                move-result v8
+                goto :call
+                :first
+                const/4 v8, 0x0
+                :call
+                iget-object v9, v0, ${returns.defaultHolder}
+                iget-object p0, p0, ${load.ownHolder}
+                iput-object p0, v0, ${returns.defaultHolder}
+                invoke-virtual/range { v0 .. v8 }, ${registry.definingClass}->${registry.name}(${registry.parameterTypes.joinToString("")})V
+                iput-object v9, v0, ${returns.defaultHolder}
+                :hidden
+                return-void
+            """,
+        )
+    }
+}
+
+/**
+ * Adds [handOverHeldHelper] to the scrubber [base] and fills the extension's [HAND_OVER_HELD_STUB]
+ * with a call to it.
+ */
+internal fun BytecodePatchContext.fillHandOverHeld(base: String, held: HeldHandOver, returns: RegistryReturns, load: ScrubberLoad) {
+    val owner = mutableClassDefBy(base)
+    if (owner.methods.none { it.name == HAND_OVER_HELD_HELPER }) owner.methods.add(handOverHeldHelper(base, held, returns, load))
+    val stub = mutableClassDefBy(PROGRESS_BAR).methods.singleOrNull(::isHandOverHeldStub)
+        ?: refuse("$PROGRESS_BAR has no static void $HAND_OVER_HELD_STUB(Object)")
+    stub.addInstructions(0, "invoke-static { p0 }, $base->$HAND_OVER_HELD_HELPER(Ljava/lang/Object;)V")
+}
+
+/**
  * First thing in the scrubber's look selector, ahead of the look count: hand the extension the
  * scrubber's time label and the look asked for, and go on with the look it answers, which may be
  * null, a look the selector returns on at once. A views holder that isn't there goes straight on with
@@ -3496,6 +3735,111 @@ internal fun BytecodePatchContext.fillFooterLift(holder: StatusHolder) {
             return p0
         """,
     )
+}
+
+/**
+ * Where a Reels footer column works out the lift it adds under itself (588 `LX/09rv;->A0A` for the
+ * caption, `LX/09rk;->A00` for the buttons): [test], an `if-ne` of the footer status in [status]
+ * against [SeekBarStatus.visible], jumps on to [zero], a `const/4` of 0 into [lift], no lift. A
+ * paused reel's lift comes from [liftCall] at [call], a static call taking the column's context
+ * from [env], which moves its answer into [lift] too and jumps back to the instruction after
+ * [zero], where the column adds it.
+ */
+internal class PlayingLift(
+    val type: String,
+    val method: Method,
+    val test: Int,
+    val status: Int,
+    val zero: Int,
+    val lift: Int,
+    val call: Int,
+    val liftCall: String,
+    val env: Int,
+)
+
+private val gotos = setOf(Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32)
+
+/**
+ * The footer columns' lifts in [owner] ([PlayingLift]): each load of [SeekBarStatus.visible] that
+ * the next instruction or the one after tests the status against in an `if-ne`, jumping ahead to a
+ * `const/4` of 0, where the method has one static float call of one object, whose answer is moved
+ * into the zero's register and followed by a jump to the instruction after the zero. Nothing may
+ * jump onto the test, so the hook in front of it sees every status, and the context the call takes
+ * must be the one that reaches the zero, so the hook can hand it the same.
+ */
+internal fun playingLifts(owner: ClassDef, status: SeekBarStatus): List<PlayingLift> = owner.methods.flatMap { method ->
+    val code = method.code()
+    if (code.none { it.opcode == Opcode.SGET_OBJECT && it.reference() == status.visible }) return@flatMap emptyList()
+    val targets = branchTargets(code)
+    code.indices.mapNotNull { at -> playingLift(owner.type, method, code, targets, at, status) }
+}
+
+private fun playingLift(
+    type: String,
+    method: Method,
+    code: List<Instruction>,
+    targets: Set<Int>,
+    at: Int,
+    status: SeekBarStatus,
+): PlayingLift? {
+    val load = code[at]
+    if (load.opcode != Opcode.SGET_OBJECT || load.reference() != status.visible) return null
+    val visible = (load as OneRegisterInstruction).registerA
+    val test = (at + 1..minOf(at + 2, code.lastIndex)).firstOrNull { code[it].opcode == Opcode.IF_NE } ?: return null
+    if ((at + 1 until test).any { writes(code[it], visible) } || test in targets) return null
+    val compare = code[test] as TwoRegisterInstruction
+    val held = when (visible) {
+        compare.registerA -> compare.registerB
+        compare.registerB -> compare.registerA
+        else -> return null
+    }
+    if (held == visible) return null
+    val zero = branchTarget(code, test)?.takeIf { it > test } ?: return null
+    val constant = code[zero]
+    if (constant.opcode != Opcode.CONST_4 || (constant as NarrowLiteralInstruction).narrowLiteral != 0) return null
+    val lift = (constant as OneRegisterInstruction).registerA
+    val calls = code.indices.filter { call ->
+        val reference = (code[call] as? ReferenceInstruction)?.reference as? MethodReference
+        val argument = liftArgument(code[call])
+        val moved = code.getOrNull(call + 1)
+        val back = code.getOrNull(call + 2)
+        reference != null && argument != null && reference.returnType == "F" && reference.parameterTypes.size == 1 &&
+            reference.parameterTypes[0].startsWith("L") &&
+            moved?.opcode == Opcode.MOVE_RESULT && (moved as OneRegisterInstruction).registerA == lift &&
+            back?.opcode in gotos && branchTarget(code, call + 2) == zero + 1
+    }
+    val call = calls.singleOrNull() ?: return null
+    val env = liftArgument(code[call])!!
+    if (method.writersReaching(zero, env) != method.writersReaching(call, env)) return null
+    return PlayingLift(type, method, test, held, zero, lift, call, code[call].reference()!!, env)
+}
+
+/** The one register a static call of one argument hands on, in either form, or null for anything else. */
+private fun liftArgument(instruction: Instruction): Int? = when (instruction.opcode) {
+    Opcode.INVOKE_STATIC -> (instruction as FiveRegisterInstruction).takeIf { it.registerCount == 1 }?.registerC
+    Opcode.INVOKE_STATIC_RANGE -> (instruction as RegisterRangeInstruction).takeIf { it.registerCount == 1 }?.startRegister
+    else -> null
+}
+
+/**
+ * #649: a Reels footer column asks the extension what to add where it adds no lift. The status goes
+ * to [FOOTER_STATUS] ahead of its test against VISIBLE, and the zero becomes the column's paused lift,
+ * from Facebook's own call with the same context, handed to [PLAYING_ROOM], whose answer is what the
+ * column adds: Facebook's 0 unless the status was a playing reel's HIDDEN, the bar is kept and the
+ * time is off. The test still lands on the zero's place, and the paused lift's jump back still lands
+ * on the add, now after the hook.
+ */
+internal fun MutableMethod.roomWhilePlaying(site: PlayingLift) {
+    replaceInstruction(site.zero, "invoke-static/range { v${site.env} .. v${site.env} }, ${site.liftCall}")
+    addInstructions(
+        site.zero + 1,
+        """
+            move-result v${site.lift}
+            invoke-static/range { v${site.lift} .. v${site.lift} }, $PLAYING_ROOM
+            move-result v${site.lift}
+        """,
+    )
+    addInstructions(site.test, "invoke-static/range { v${site.status} .. v${site.status} }, $FOOTER_STATUS")
 }
 
 /**

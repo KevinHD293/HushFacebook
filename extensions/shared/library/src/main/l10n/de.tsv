@@ -1999,6 +1999,8 @@ Hide from the Menu	Im Menü ausblenden
 Help and support: %s	Hilfe und Support: %s
 # context: a row's name in the list of Menu tiles to hide; "Settings and privacy" is Facebook's own Menu heading, use Facebook's wording; %s is the row's name, such as Orders and payments
 Settings and privacy: %s	Einstellungen und Privatsphäre: %s
+# context: a row's name in the list of Menu tiles to hide; "Subscriptions" is Facebook's own Menu heading for Meta Verified and its other subscriptions, use Facebook's wording; %s is the row's name, such as Facebook Plus
+Subscriptions: %s	Abonnements: %s
 # context: a Menu tile's name in the list of tiles to hide; Facebook's own name for it; Facebook's short videos
 Reels	Reels
 # context: a Menu tile's name in the list of tiles to hide; Facebook's own name for it; the games section
@@ -2112,7 +2114,7 @@ A saved post in the row stays on screen instead of being skipped. Swipe up past 
 # context: switch title under Reels and Watch; on, a reel opened from a Reels row in the news feed (the strip of reels you scroll sideways) goes on to the next reel in that row instead of a suggested reel
 Play the feed's Reels row in order	Reels-Reihe im Feed der Reihe nach abspielen
 # context: summary of that switch; the feed is Facebook's News Feed, so use Facebook's name for it in your language if you know it
-A reel you open from a Reels row in your feed goes on to the next one in that row when it ends or when you swipe up, instead of a suggested reel. Swipe down to go back one.	Ein Reel, das du aus einer Reels-Reihe in deinem Feed öffnest, geht am Ende oder wenn du nach oben wischst zum nächsten in dieser Reihe weiter, statt zu einem vorgeschlagenen Reel. Wisch nach unten, um eins zurückzugehen.
+A reel you open from a Reels row in your feed goes on to the next one in that row when you swipe up, instead of a suggested reel. Swipe down to go back one.	Ein Reel, das du aus einer Reels-Reihe in deinem Feed öffnest, geht, wenn du nach oben wischst, zum nächsten in dieser Reihe weiter, statt zu einem vorgeschlagenen Reel. Wisch nach unten, um eins zurückzugehen.
 # context: switch title under Reels and Watch; on, Facebook stops pausing reels and videos to ask "Are you still watching?", which is Facebook's own prompt, so use the wording Facebook shows in this language
 Skip "Are you still watching?"	„Schaust du noch?“ überspringen
 # context: summary of that switch; reels and videos go on to the next one by themselves
@@ -3159,6 +3161,12 @@ Comments in another language show Facebook's translation as they load, as if you
 Long press to save Marketplace photos	Marketplace-Fotos durch langes Drücken speichern
 # context: description of that switch; Save any photo is the title of the Downloads switch it needs, Marketplace is Facebook's buy-and-sell section
 With Save any photo on, a long press on a photo you open from a Marketplace listing saves it.	Wenn „Jedes Foto speichern“ an ist, speichert langes Drücken ein Foto, das du aus einem Marketplace-Angebot öffnest.
+# context: the one item of the small menu a long press on a feed photo opens; a tap puts the photo on the clipboard as an image
+Copy photo	Foto kopieren
+# context: switch title under Downloads; holding a finger on a photo in the news feed offers to copy that photo to the clipboard
+Long press to copy feed photos	Newsfeed-Fotos durch langes Drücken kopieren
+# context: description of that switch; Save any photo is the title of the Downloads switch it needs, Copy photo is the menu item the long press opens
+With Save any photo on, a long press on a photo in the feed offers Copy photo, which puts the photo on the clipboard to paste into a chat or another app.	Wenn „Jedes Foto speichern“ an ist, bietet langes Drücken auf ein Foto im Newsfeed „Foto kopieren“ an. Das legt das Foto in die Zwischenablage, damit du es in einen Chat oder eine andere App einfügen kannst.
 # context: the eight switches under Hide posts with words you choose and Hide link posts that pick where each hides; Home, the Reels tab, the Groups tab and Pages are Facebook's own names for them
 Your words on Home	Deine Wörter auf der Startseite
 Your words on the Reels tab	Deine Wörter im Reels-Tab
@@ -3213,6 +3221,8 @@ Bold post times	Beitragszeit fett
 The time or date under the poster's name is bold, like the name.	Die Uhrzeit oder das Datum unter dem Namen des Verfassers ist fett, wie der Name.
 Show full names	Vollständige Namen zeigen
 A long name at the top of a post wraps onto the next line instead of ending in "...". A name that fits still takes one line.	Ein langer Name oben in einem Beitrag geht in der nächsten Zeile weiter, statt mit „...“ zu enden. Ein Name, der passt, bleibt einzeilig.
+Show full reel names	Vollständige Namen in Reels zeigen
+A long name at the bottom of a reel wraps onto the next line instead of ending in "...". A change shows from the next reel.	Ein langer Name unten in einem Reel geht in der nächsten Zeile weiter, statt mit „...“ zu enden. Die Änderung gilt ab dem nächsten Reel.
 Dark box behind feed video names	Dunkler Kasten hinter Namen auf Feed-Videos
 When a video in your feed has the poster's name on top of the video, that name and the date under it sit on the same dark box. A change shows on the posts drawn after it.	Wenn ein Video in deinem Newsfeed den Namen des Verfassers auf dem Video zeigt, liegen dieser Name und das Datum darunter auf demselben dunklen Kasten. Die Änderung zeigt sich bei den danach geladenen Beiträgen.
 Quality settings	Qualitätseinstellungen
@@ -3268,6 +3278,9 @@ Reels in your feed show the whole picture at their own shape, instead of cut dow
 Remix this reel	Dieses Reel remixen
 Hold the profile tab for Activity log	Profil-Tab gedrückt halten für das Aktivitätenprotokoll
 Press and hold the profile tab to open your Activity log instead of switching accounts. On accounts with a Menu tab in its place, that tab does it. You can still switch accounts from the Menu.	Halte den Profil-Tab gedrückt, um dein Aktivitätenprotokoll zu öffnen, statt das Konto zu wechseln. Bei Konten, die an seiner Stelle einen Menü-Tab haben, macht das dieser Tab. Konten wechseln kannst du weiterhin über das Menü.
+# context: switch title; a long press on the Home tab opens the Hushfacebook settings
+Hold the Home tab for Hushfacebook settings	Startseiten-Tab gedrückt halten für die Hushfacebook-Einstellungen
+Press and hold the Home tab to open these settings. A tap on Home works as before. With this off, Facebook treats holding Home as a tap.	Halte den Startseiten-Tab gedrückt, um diese Einstellungen zu öffnen. Ein Tippen auf die Startseite funktioniert wie bisher. Ist das aus, behandelt Facebook das Gedrückthalten der Startseite wie ein Tippen.
 React to this comment?	Auf diesen Kommentar reagieren?
 Hide reactions on a held comment	Reaktionen bei gedrückt gehaltenem Kommentar ausblenden
 Hide Reply on a held comment	„Antworten“ bei gedrückt gehaltenem Kommentar ausblenden
@@ -3325,7 +3338,7 @@ The comment box loses its sticker and avatar buttons, and the panel its GIF butt
 Facebook was closed. Import the file again.	Facebook wurde geschlossen. Importiere die Datei noch einmal.
 Hide suggested groups in Discover	Gruppenvorschläge unter „Entdecken“ ausblenden
 Leaves the Groups tab's Discover page empty, so there's no suggested group to tap by mistake.	Lässt die Seite „Entdecken“ im Gruppen-Tab leer, damit du keinen Gruppenvorschlag versehentlich antippst.
-No dot or count on this tab, or by the arrow next to your name at the top of Menu. Menu still shows what's new when you open it.	Kein Punkt und keine Zahl an diesem Tab und auch nicht am Pfeil neben deinem Namen oben im Menü. Das Menü zeigt Neues weiterhin, wenn du es öffnest.
+No dot or count on this tab, or by the arrow next to your name at the top of Menu and your profile. Menu still shows what's new when you open it.	Kein Punkt und keine Zahl an diesem Tab und auch nicht am Pfeil neben deinem Namen oben im Menü und in deinem Profil. Das Menü zeigt Neues weiterhin, wenn du es öffnest.
 Hide Message on profiles	„Nachricht“ auf Profilen ausblenden
 Takes the Message button off the top of profiles and Pages, Send a message included. Applies the next time you open a profile.	Entfernt den Button „Nachricht“ oben auf Profilen und Seiten, „Nachricht senden“ eingeschlossen. Gilt ab dem nächsten Öffnen eines Profils.
 Hide Add friend on profiles	„Freund/in hinzufügen“ auf Profilen ausblenden
@@ -3343,3 +3356,41 @@ Draws the profile pictures on posts and comments as rounded squares, the shape F
 Picture size on comments	Bildgröße bei Kommentaren
 The profile picture beside comments, in dp, from %1$s to %2$s. Facebook draws it at one of its own sizes, so a size in between goes to the nearest one, and replies' pictures follow in proportion. Leave it blank for %3$s.	Das Profilbild neben Kommentaren, in dp, von %1$s bis %2$s. Facebook zeichnet es in einer seiner eigenen Größen, also wird eine Größe dazwischen auf die nächste gerundet, und die Bilder bei Antworten wachsen im gleichen Verhältnis mit. Lass das Feld leer für %3$s.
 Pictures beside comments show at %1$s dp.	Bilder neben Kommentaren erscheinen mit %1$s dp.
+Picture size on reels	Bildgröße bei Reels
+The profile picture next to a reel's author, in dp, from %1$s to %2$s. Facebook draws it at %3$s to %4$s depending on where the reel plays. Leave it blank for Facebook's size.	Das Profilbild neben dem Autor eines Reels, in dp, von %1$s bis %2$s. Facebook zeichnet es mit %3$s bis %4$s, je nachdem, wo das Reel läuft. Leer lassen für Facebooks Größe.
+Pictures on reels show at Facebook's size.	Bilder bei Reels erscheinen in Facebooks Größe.
+Pictures on reels show at %1$s dp.	Bilder bei Reels erscheinen mit %1$s dp.
+Hide profile pictures on reels	Profilbilder bei Reels ausblenden
+Takes the profile picture off the bottom of reels, so the author's name starts where the picture was. A change shows from the next reel.	Entfernt das Profilbild unten an Reels, sodass der Name des Autors dort beginnt, wo das Bild war. Eine Änderung gilt ab dem nächsten Reel.
+# context: switch under Reels and Watch, below Hide profile pictures on reels; LIVE is the red ring Facebook draws around someone who is live, a Page is a business or public figure's Facebook page
+Square profile pictures on reels	Eckige Profilbilder bei Reels
+Draws the profile picture at the bottom of reels as a rounded square, the shape Facebook gives a Page's picture, with its story or LIVE ring to match. A change shows from the next reel.	Zeichnet das Profilbild unten an Reels als abgerundetes Quadrat, die Form, die Facebook dem Bild einer Seite gibt, und der Story- oder LIVE-Ring passt sich an. Eine Änderung gilt ab dem nächsten Reel.
+# context: switch under News feed, right under Turn off auto-translation; See translation is Facebook's own link under a post
+Hide See translation on posts	„Übersetzung anzeigen“ bei Beiträgen ausblenden
+Takes Facebook's See translation link off posts in another language, so it's not there to tap by mistake. With Turn off auto-translation on too, every post shows as written with no link.	Entfernt Facebooks Link „Übersetzung anzeigen“ unter Beiträgen in einer anderen Sprache, damit du ihn nicht aus Versehen antippst. Ist auch „Automatische Übersetzung ausschalten“ an, erscheint jeder Beitrag so, wie er geschrieben wurde, ohne Link.
+# context: switch under Meta's other products; Forum is Meta's separate app for groups, keep the name as is
+Skip the Forum app offer	Angebot der Forum-App überspringen
+Closes Facebook's offer to install the Forum app when you go into a group, the way its close button would. Groups work as before.	Schließt Facebooks Angebot, die Forum-App zu installieren, wenn du eine Gruppe öffnest, so wie es der Schließen-Button tun würde. Gruppen funktionieren wie bisher.
+# context: switch under News feed, below Show full post text; takes bold, bigger sizes and the code font off a post's text
+Plain post text	Schlichter Beitragstext
+Posts show their text in the regular font and size, without the bold, the bigger headings and the code font some posts use. Italics stay.	Beiträge zeigen ihren Text in der normalen Schrift und Größe, ohne den Fettdruck, die größeren Überschriften und die Code-Schrift, die manche Beiträge verwenden. Kursiv bleibt.
+# context: switch under Videos, below Drag along the bottom edge; a swipe that starts on a feed video's seek bar scrolls the feed instead of grabbing the bar; 'Seek bar on feed videos' is our row title, use its translation
+Scroll past the seek bar	Über die Suchleiste scrollen
+A swipe up or down that starts on a feed video's seek bar scrolls the feed, and the bar only rises and moves the video once you drag sideways. A tap on the bar still jumps there. Needs Seek bar on feed videos on.	Ein Wischen nach oben oder unten, das auf der Suchleiste eines Feed-Videos beginnt, scrollt den Feed, und die Leiste hebt sich und spult das Video erst, wenn du seitwärts ziehst. Ein Tippen auf die Leiste springt weiterhin dorthin. Benötigt Suchleiste bei Feed-Videos.
+# context: two switches under Comments and writing, after Hide the Hide comment option; holding a comment opens a menu, and these take its Share comment row (and sharing to a group) and its View edit history row away; use Facebook's own wording for those rows
+Hide Share on a held comment	„Teilen“ bei gedrückt gehaltenem Kommentar ausblenden
+Hide View edit history on a held comment	„Bearbeitungsverlauf anzeigen“ bei gedrückt gehaltenem Kommentar ausblenden
+Holding a comment no longer offers Share comment, or sharing it to a group.	Wenn du einen Kommentar gedrückt hältst, werden „Kommentar teilen“ und das Teilen in einer Gruppe nicht mehr angeboten.
+Holding a comment that was edited no longer offers View edit history.	Wenn du einen bearbeiteten Kommentar gedrückt hältst, wird „Bearbeitungsverlauf anzeigen“ nicht mehr angeboten.
+# context: switch under Marketplace, after Show when listings went up; Marketplace's home page loses its feed of suggested listings (Facebook calls the tab Marketplace), search still works
+Hide the Marketplace feed	Marketplace-Feed ausblenden
+Marketplace opens without the feed of listings it picks for you, so you go straight to searching. Search results still show.	Marketplace öffnet sich ohne den Feed mit Angeboten, die es für dich auswählt, du kommst also direkt zur Suche. Suchergebnisse bleiben.
+# context: names of buttons along the share sheet, in Share sheet items to hide's list; Text sends the post by SMS, More opens Android's own share menu of other apps
+Text (SMS)	SMS
+More (Android share menu)	Mehr (Teilen-Menü von Android)
+# context: switch under News feed, right under Open the full post menu; a post's 3-dot menu sheet shows the feed behind it blurred under a see-through coat of the sheet's color; Bar opacity, Blur strength and See-through bars are row titles under Appearance
+Frosted post menu	Beitragsmenü aus Milchglas
+A post's 3-dot menu turns to frosted glass, with the feed behind it blurred, in dark mode and light. It uses the same Bar opacity and Blur strength as See-through bars.	Das Drei-Punkte-Menü eines Beitrags wird zu Milchglas, hinter dem der Feed weichgezeichnet durchscheint, im dunklen wie im hellen Modus. Es nutzt dieselbe Deckkraft der Leisten und Stärke der Weichzeichnung wie Durchsichtige Leisten.
+# context: switch under Comments and writing, right under Like only; a finger put down on the feed while it still scrolls stops it, or a finger drags the feed, and then the finger is held there; Like only and Hold a feed photo to react are switch titles
+Ignore holds that stop a scroll	Halten ignorieren, das das Scrollen stoppt
+A finger that stops the feed mid-scroll, or drags it, and then stays down doesn't open the reactions, on Like or with Hold a feed photo to react. Holding on a still feed works as before.	Ein Finger, der den Feed beim Scrollen anhält oder ihn zieht und dann liegen bleibt, öffnet keine Reaktionen, weder auf „Gefällt mir“ noch mit „Feed-Foto halten zum Reagieren“. Gedrückthalten auf einem ruhenden Feed funktioniert wie bisher.

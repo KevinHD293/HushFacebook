@@ -857,6 +857,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_marketplace_listing_date", TRUE);
 
     /**
+     * Marketplace's home comes without its feed of listings (#643): the home feed's answers reach
+     * the screen with their listings taken out and no next page
+     * ({@link app.morphe.extension.facebook.ads.MarketplaceSearchAds}). Search and its results stay.
+     * Read as each answer starts, so a change shows the next time the feed loads. Off by default.
+     */
+    public static final BooleanSetting HIDE_MARKETPLACE_FEED =
+            new BooleanSetting("hushfacebook_hide_marketplace_feed", FALSE);
+
+    /**
      * A seller's Marketplace page always offers View profile, which opens the seller's regular
      * Facebook profile ({@link app.morphe.extension.facebook.navigation.MarketplaceSellerProfile}).
      * Off or paused, the page asks Facebook's experiment flag again, which shows it to some accounts.
@@ -1816,6 +1825,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_like_only", FALSE);
 
     /**
+     * A hold whose finger stopped the feed mid-scroll, or dragged it, opens no reactions: neither
+     * Facebook's long press on Like nor Hold a feed photo or video to react
+     * ({@link app.morphe.extension.facebook.reels.StoppedListHold}, #657). Off by default. A change
+     * shows on the next hold.
+     */
+    public static final BooleanSetting SKIP_HOLD_THAT_STOPS_SCROLL =
+            new BooleanSetting("hushfacebook_skip_hold_that_stops_scroll", FALSE);
+
+    /**
      * The comment box comes without its GIF and sticker buttons
      * ({@link app.morphe.extension.facebook.comments.CommentSheetOptions}). Typing, photos and
      * posting stay. Off by default. A change shows on the next comment box drawn.
@@ -1853,7 +1871,7 @@ public class Settings extends BaseSettings {
     /**
      * Holding a comment shows it without the row of reactions above it (#607,
      * {@link app.morphe.extension.facebook.comments.HeldComment}). Off by default. A change shows
-     * on the next comment held, as do the four switches after it.
+     * on the next comment held, as do the six switches after it.
      */
     public static final BooleanSetting HIDE_HELD_COMMENT_REACTIONS =
             new BooleanSetting("hushfacebook_hide_held_comment_reactions", FALSE);
@@ -1873,6 +1891,14 @@ public class Settings extends BaseSettings {
     /** Holding a comment no longer offers Hide comment (#607). Off by default. */
     public static final BooleanSetting HIDE_HELD_COMMENT_HIDE =
             new BooleanSetting("hushfacebook_hide_held_comment_hide", FALSE);
+
+    /** Holding a comment no longer offers Share comment or sharing it to a group (#607). Off by default. */
+    public static final BooleanSetting HIDE_HELD_COMMENT_SHARE =
+            new BooleanSetting("hushfacebook_hide_held_comment_share", FALSE);
+
+    /** Holding an edited comment no longer offers View edit history (#607). Off by default. */
+    public static final BooleanSetting HIDE_HELD_COMMENT_EDIT_HISTORY =
+            new BooleanSetting("hushfacebook_hide_held_comment_edit_history", FALSE);
 
     /**
      * Comments open with the keyboard closed, even where Facebook would open it for the first
@@ -2273,6 +2299,15 @@ public class Settings extends BaseSettings {
                     FeedVideoControls.settingsChanged();
                 }
             };
+
+    /**
+     * A touch on a feed video's seek bar waits to see which way it goes (#650): a swipe up or down
+     * scrolls the feed under the bar, and the bar only rises and moves the video once the finger has
+     * gone sideways. A tap still jumps there. Off, the bar takes every touch that lands on it, as a
+     * SeekBar does. Starts off. Asked as each touch starts.
+     */
+    public static final BooleanSetting FEED_VIDEO_SEEK_BAR_SIDEWAYS =
+            new BooleanSetting("hushfacebook_feed_video_seek_bar_scroll_past", FALSE);
 
     /**
      * A seek bar along the bottom of a video story, where {@link #STORY_PROGRESS_BAR} draws, which
@@ -2943,6 +2978,16 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_full_post_menu", FALSE);
 
     /**
+     * A post's three-dot menu sheet turns to frosted glass: the screen behind it blurred under a
+     * see-through coat of the sheet's own colour, in dark mode and light (#641,
+     * {@link app.morphe.extension.facebook.navigation.GlassSheet}). It rides on Post menu items'
+     * sheet hook and takes the bars' Bar opacity and Blur strength. Asked as each sheet opens, so a
+     * change shows on the next one. Android 10 and newer.
+     */
+    public static final BooleanSetting FROSTED_POST_MENU =
+            new BooleanSetting("hushfacebook_frosted_post_menu", FALSE);
+
+    /**
      * The Menu tiles kept out of the shortcut list (#153), as the first word of each tile's deep link
      * ({@code marketplace}, {@code gaming}), separated by commas. Empty, the Menu is Facebook's own.
      */
@@ -3003,6 +3048,13 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting HIDE_META_AI_POST_BUTTONS =
             new BooleanSetting("hushfacebook_hide_meta_ai_post_buttons", FALSE);
+
+    /**
+     * The screen offering Meta's Forum app that Facebook can open as you go into a group: closed
+     * before it shows, the way its own close button closes it (#636). Off until it's turned on.
+     */
+    public static final BooleanSetting HIDE_FORUM_OFFER =
+            new BooleanSetting("hushfacebook_hide_forum_offer", FALSE);
 
     /**
      * Meta AI in Facebook's search: the answer a results page adds on top, the Meta AI modules and
@@ -3383,6 +3435,20 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_marketplace_photo_save", FALSE);
 
     /**
+     * Download any photo's fifth switch: a long press on a photo in the feed offers Copy photo,
+     * which puts the photo on the clipboard ({@link app.morphe.extension.facebook.download.FeedPhotoCopy}).
+     * Off until you turn it on, and it needs {@link #DOWNLOAD_PHOTOS} on too. Turned on, it works on
+     * the screen the settings close onto, with no need to leave it first.
+     */
+    public static final BooleanSetting COPY_FEED_PHOTOS =
+            new BooleanSetting("hushfacebook_copy_feed_photos", FALSE) {
+                @Override
+                protected void onValueChanged() {
+                    app.morphe.extension.facebook.download.FeedPhotoCopy.settingsChanged();
+                }
+            };
+
+    /**
      * A PDF, document or other file downloaded from a post goes to the phone's public Downloads
      * folder, where a file manager can open it ({@link app.morphe.extension.facebook.download.FileDownloads},
      * #590). Off, it stays in DownloadManager's private cache as Facebook leaves it. Starts on, as
@@ -3642,6 +3708,15 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting PROFILE_TAB_ACTIVITY_LOG =
             new BooleanSetting("hushfacebook_profile_tab_activity_log", FALSE);
+
+    /**
+     * A long press on the Home tab opens the Hushfacebook settings instead of Facebook's own long
+     * press there, which works like a tap (#605,
+     * {@link app.morphe.extension.facebook.navigation.HomeTabHold}). Off by default. Asked on each
+     * long press, so a change shows on the next one. Paused, the press is Facebook's like the rest.
+     */
+    public static final BooleanSetting HOME_TAB_SETTINGS =
+            new BooleanSetting("hushfacebook_home_tab_settings", FALSE);
 
     /**
      * The top bar and the tab bar let the feed show through, with a blur of it behind them on
@@ -4017,6 +4092,32 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_square_profile_pictures", FALSE);
 
     /**
+     * The profile picture next to a reel's author leaves, and the name starts at the edge, the way
+     * Facebook's own no-picture layout draws it
+     * ({@link app.morphe.extension.facebook.feed.ProfilePictures#reelPictureHidden}, #633). Off by
+     * default. Read as each reel's author line draws.
+     */
+    public static final BooleanSetting HIDE_REEL_PROFILE_PICTURES =
+            new BooleanSetting("hushfacebook_hide_reel_profile_pictures", FALSE);
+
+    /**
+     * How big the profile picture next to a reel's author is, in dp, digits only, blank for
+     * Facebook's (#633). Not a switch. Read as each reel's author line draws.
+     */
+    public static final StringSetting REEL_PICTURE_SIZE =
+            new StringSetting("hushfacebook_reel_picture_size", "");
+
+    /**
+     * The profile picture next to a reel's author drawn as a rounded square, the shape Facebook gives
+     * a Page's picture, with its story or LIVE ring following it, and a group reel's member picture
+     * too ({@link app.morphe.extension.facebook.feed.ProfilePictures#reelPictureShape}, #633). Off by
+     * default. A switch of its own, since Square profile pictures shipped for posts and comments.
+     * Read as each reel's author line draws.
+     */
+    public static final BooleanSetting SQUARE_REEL_PROFILE_PICTURES =
+            new BooleanSetting("hushfacebook_square_reel_profile_pictures", FALSE);
+
+    /**
      * Posts you've already scrolled past stay out of the feed on later loads
      * ({@link app.morphe.extension.facebook.feed.SeenPosts}). Off by default: it remembers which
      * posts you saw, on the phone only. Posts already on screen are never touched, and a change
@@ -4080,6 +4181,15 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting SHOW_FULL_POST_TEXT =
             new BooleanSetting(ReelCaptionSetting.FEED_KEY, FALSE);
+
+    /**
+     * A post's text shows in the regular font and size, without the bold, the bigger or smaller sizes
+     * and the code font that a group post's headings and other text styles give it
+     * ({@link app.morphe.extension.facebook.feed.FullPostText#plain}, #639). Italics stay. A change
+     * shows on the posts drawn after it.
+     */
+    public static final BooleanSetting PLAIN_POST_TEXT =
+            new BooleanSetting("hushfacebook_plain_post_text", FALSE);
 
     /**
      * How many lines a long post's text shows before See more (#497,
@@ -4156,6 +4266,14 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_show_full_names", FALSE);
 
     /**
+     * The same for the name at the bottom of a reel (#649,
+     * {@link app.morphe.extension.facebook.feed.CaptionBackdrop#nameLines}): one Facebook cuts short
+     * with "..." wraps onto the next lines. A change shows from the next reel.
+     */
+    public static final BooleanSetting SHOW_FULL_REEL_NAMES =
+            new BooleanSetting("hushfacebook_show_full_reel_names", FALSE);
+
+    /**
      * Names in the stories row and on an open story sit on the caption's dark box (#490,
      * {@link app.morphe.extension.facebook.feed.CaptionBackdrop#forStoryName}). A change shows the
      * next time the stories load.
@@ -4225,6 +4343,15 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting TURN_OFF_AUTO_TRANSLATION =
             new BooleanSetting("hushfacebook_turn_off_auto_translation", FALSE);
+
+    /**
+     * Posts in another language show without Facebook's See translation link under them, through the
+     * same translation type ({@link app.morphe.extension.facebook.feed.AutoTranslation}, #638). With
+     * the switch above on too, they keep their own text and get no link. A change shows on the posts
+     * drawn after it.
+     */
+    public static final BooleanSetting HIDE_SEE_TRANSLATION =
+            new BooleanSetting("hushfacebook_hide_see_translation", FALSE);
 
     /**
      * Comments in another language show Facebook's translation as they load, the way a tap on See

@@ -109,8 +109,10 @@ import app.morphe.extension.shared.diagnostics.HookStatus;
  * the feed starts a chain only when the press landed on a tile in a row that goes sideways
  * ({@link Card#row}), so a reel posted in the feed on its own still plays the way Facebook plays it.
  * Back on the feed, a next tile off the edge of the row is scrolled into view sideways, and since a
- * row only holds reels, nothing a tile opens is closed as a post. Stay on a saved video when it ends
- * is Saved's alone.
+ * row only holds reels, nothing a tile opens is closed as a post. Only a swipe moves along the row:
+ * a reel from it that ends stays where Facebook leaves it, starting over or, with Play reels once on,
+ * stopping on its last frame, since Facebook's own viewer never goes on by itself (#599, a reporter
+ * on 0.26.0). Stay on a saved video when it ends is Saved's alone.
  */
 public final class SavedChain {
     static final String FAMILY = FamilyNames.REEL_DECLUTTER;
@@ -727,7 +729,10 @@ public final class SavedChain {
         }
     }
 
-    /** Injection point's hand-off, as a video ends. In the chain's viewer, that plays the next saved video. Never throws. */
+    /**
+     * Injection point's hand-off, as a video ends. In a chain from Saved, that plays the next saved
+     * video. A reel from a feed's Reels row stays where it ended (#599). Never throws.
+     */
     public static void ended(@Nullable Object player) {
         try {
             Chain current;
@@ -736,7 +741,7 @@ public final class SavedChain {
                 if (current == null || current.moving || !viewerInFront(current)) return;
                 if (now() - current.openedAt < OPEN_GUARD_MS) return;
             }
-            if (!current.feed && Settings.SAVED_VIDEOS_STAY_ON_END.get()) return;
+            if (current.feed || Settings.SAVED_VIDEOS_STAY_ON_END.get()) return;
             advance(current, "the video ended", now());
         } catch (Throwable failure) {
             HookStatus.threw(FAMILY, CHAIN_HOOK, failure);
@@ -824,6 +829,9 @@ public final class SavedChain {
         SavedPictures.remember(shown != null ? shown.getDecorView() : null);
         Timeline.start(why + (current.feed ? " in a Reels row" : ""), since);
         coverPage(current.card.page.get());
+        // The closed viewer's window stays up until Saved draws, seconds on a slow phone, and after a
+        // swipe its video has slid off, so Facebook's own page under it showed ("No More", #404).
+        if (shown != null) SettleCover.blackOut(shown.getDecorView());
         viewer.finish();
         viewer.overridePendingTransition(0, 0);
         Timeline.step("viewer closed");
