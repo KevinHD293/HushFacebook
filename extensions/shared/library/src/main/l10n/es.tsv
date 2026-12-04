@@ -2878,6 +2878,10 @@ Takes the bar off the bottom of other people's stories, with the repost button, 
 # context: switch title on the Stories page; Up next is the card Facebook shows over the next stories while it counts down before they play
 Hide the Up next card	Ocultar la tarjeta A continuación
 Starts the next stories right away, without the Up next card that counts down over the first one. Applies the next time you open stories.	Empieza las siguientes historias enseguida, sin la tarjeta A continuación que hace una cuenta atrás sobre la primera. Se aplica la próxima vez que abras las historias.
+# context: switch title under Stories; the prompt is Facebook's "Are you interested in stories from <Page>?" question over a Page's story
+Hide story interest prompts	Ocultar la pregunta de interés en las historias
+# context: description of that switch; the question is the one with Interested and Not interested buttons that Facebook pops up over a Page's story, pausing it
+Stops the question that pops up over a Page's story asking if you're interested in stories from it, and the story keeps playing. Applies from the next story you open.	Evita la pregunta que aparece sobre la historia de una página para saber si te interesan sus historias, y la historia sigue reproduciéndose. Se aplica desde la próxima historia que abras.
 Hide create story cards	Ocultar tarjetas para crear historias
 Takes out the cards between stories that ask you to make one, including the full screen card that asks you to continue the story with photos from your gallery. Applies the next time you open stories.	Quita las tarjetas entre historias que te piden crear una, incluida la tarjeta a pantalla completa que te pide continuar la historia con fotos de tu galería. Se aplica la próxima vez que abras las historias.
 Progress bar at the bottom	Barra de progreso abajo
@@ -3434,3 +3438,21 @@ Hold the Home tab to pick a post age	Mantén pulsada la pestaña Inicio para ele
 Press and hold the Home tab to choose %1$s from a short list over your feed, and Home loads again with it. If holding Home opens these settings too, they're the list's last row.	Mantén pulsada la pestaña Inicio para elegir el valor de %1$s en una lista corta sobre tu feed, e Inicio se vuelve a cargar con él. Si mantener pulsado Inicio también abre esta configuración, es la última fila de la lista.
 # context: toast after a pick from the post age list the Home tab's long press shows; %1$s is the picked choice of Hide posts older than (Off, 12 hours, 1 day, 3 days, 1 week); post age as in the switch Hold the Home tab to pick a post age; keep it short, two lines at most on a phone
 Post age: %1$s	Antigüedad de las publicaciones: %1$s
+# context: row title on the tab bar page under See-through bars; a color for the top bar on the Home tab
+Top bar color	Color de la barra superior
+# context: row title under Top bar color; a second color the top bar fades into from left to right
+Top bar second color	Segundo color de la barra superior
+# context: dialog message of Top bar color; the strip above it is the strip behind the phone's status bar; keep #RRGGBB and #1E3A8A as they are
+A color code (#RRGGBB) for the top bar on Home and the strip above it, like #1E3A8A. Leave it blank for Facebook's own.	Un código de color (#RRGGBB) para la barra superior de Inicio y la franja de encima, como #1E3A8A. Déjalo vacío para el color de Facebook.
+# context: dialog message of Top bar second color; the fade always runs from the screen's left edge to its right edge, also in right-to-left languages
+A second color code (#RRGGBB) the top bar fades into from left to right, like #6A1B9A. Leave it blank for one solid color.	Un segundo código de color (#RRGGBB) al que la barra superior pasa de izquierda a derecha, como #6A1B9A. Déjalo vacío para un solo color sólido.
+# context: summary of Top bar color while it's blank
+The top bar on Home keeps Facebook's color. Type a color code to change it.	La barra superior de Inicio mantiene el color de Facebook. Escribe un código de color para cambiarlo.
+# context: summary of Top bar color; %1$s is a color code like #1E3A8A
+The top bar on Home and the strip above it are %1$s.	La barra superior de Inicio y la franja de encima son %1$s.
+# context: summary of Top bar second color while it's blank
+The top bar is one solid color. Type a second code to fade into it from left to right.	La barra superior es de un solo color sólido. Escribe un segundo código para que pase a él de izquierda a derecha.
+# context: summary of Top bar second color when Top bar color is blank; %1$s is the second color's code
+%1$s waits for a top bar color to fade from.	%1$s espera un color de barra superior desde el que empezar el degradado.
+# context: summary of Top bar second color; %1$s is Top bar color's code and %2$s the second color's code
+The top bar fades from %1$s on the left to %2$s on the right.	La barra superior pasa de %1$s a la izquierda a %2$s a la derecha.
