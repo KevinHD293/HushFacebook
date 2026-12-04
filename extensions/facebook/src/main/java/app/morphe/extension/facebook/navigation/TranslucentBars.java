@@ -7,15 +7,18 @@ package app.morphe.extension.facebook.navigation;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
@@ -1570,21 +1573,22 @@ public final class TranslucentBars {
         }
 
         @RequiresApi(Build.VERSION_CODES.S)
-        private void frost(View bar, View under, Rect area, float shown, float corner) {
+        private void frost(View bar, View under, Rect area, float shown, float corner, int barHigh,
+                boolean isTabBar) {
             Frost frost = (Frost) frosts.get(bar);
-            if (frost != null && frost.host != under) {
+            if (frost != null && (frost.host != under || frost.tabBar != isTabBar)) {
                 frost.remove();
                 frost = null;
             }
             float radius = frostRadius(bar.getResources().getDisplayMetrics().density);
             if (frost == null) {
-                frost = new Frost(under, radius);
+                frost = new Frost(bar, under, radius, isTabBar);
                 frosts.put(bar, frost);
                 HookStatus.counted(FAMILY, FROSTED);
             } else {
                 frost.radius(radius);
             }
-            frost.update(area, shown, frame, corner);
+            frost.update(area, shown, frame, corner, barHigh);
         }
 
         /**
@@ -1648,22 +1652,50 @@ public final class TranslucentBars {
     @RequiresApi(Build.VERSION_CODES.S)
     static final class Frost extends Drawable {
         final View host;
+        /** The bar this frost is for, for the liquid glass bend's selected-tab spot. */
+        private final View bar;
+        /** Whether [bar] is the tab bar, the only bar whose selected tab gets the bend's bubble. */
+        final boolean tabBar;
         final RenderNode node = new RenderNode("Hushfacebook frost");
         final RenderNode blur = new RenderNode("Hushfacebook frost blur");
         private final int[] origin = new int[2];
         /** The recorded part of the host, in its coordinates, and record's scratch box. */
         private final Rect inside = new Rect();
         private final Rect box = new Rect();
-        /** The pill's corners, for a rounded tab bar (#344). */
+        /** The bar's fills on screen in the window this frame, for the bend's boxes. */
+        private final Rect areaWindow = new Rect();
+        /** [update]'s shown alpha this frame, for the bend-check log. */
+        private int shownAlpha;
+        /** The spot behind the selected tab, in the window, and the bend's boxes in the node's coordinates. */
+        private final Rect spot = new Rect();
+        private final RectF rimBox = new RectF();
+        private final RectF bubbleBox = new RectF();
+        /** The pill's corners, for a rounded tab bar (#344), and the bend's rim and bubble. */
         private final Outline outline = new Outline();
+        private float corner;
+        @Nullable private GlassRefraction rim;
+        @Nullable private GlassRefraction bubble;
+        /** The glass sheen's paint and the sheen gradient's last box. */
+        private final Paint sheenPaint = new Paint();
+        private int sheenTop = -1;
+        private int sheenBottom = -1;
+        private boolean sheenDark;
         /** Whether it was drawn yet, for the debug log. */
         private boolean drawn;
+        /** Whether this frame's recording has anything under the bar to bend. */
+        private boolean frosted;
+        /** How many bend-check logs were written, for diagnosing a bend that never draws. */
+        private int bendTold;
+        /** The bar's own height on screen, for the bend's band. */
+        private int barHigh;
         int frame;
         /** The blur's radius in pixels, from the Blur strength picked (#596). */
         float radius;
 
-        Frost(View host, float radius) {
+        Frost(View bar, View host, float radius, boolean tabBar) {
+            this.bar = bar;
             this.host = host;
+            this.tabBar = tabBar;
             this.radius = radius;
             blurWith(blur, radius);
             blur.setClipToBounds(true);
@@ -1683,8 +1715,12 @@ public final class TranslucentBars {
          * Records what's under [area], the bar's fills on screen in the window, drawn as much as
          * [shown], with [corner] the radius of its corners for a rounded tab bar's pill (0 is square).
          */
-        void update(Rect area, float shown, int frame, float corner) {
+        void update(Rect area, float shown, int frame, float corner, int barHigh) {
             this.frame = frame;
+            this.shownAlpha = Math.round(shown * 255);
+            this.barHigh = barHigh;
+            areaWindow.set(area);
+            this.corner = corner;
             if (getBounds().width() != host.getWidth() || getBounds().height() != host.getHeight()) {
                 setBounds(0, 0, host.getWidth(), host.getHeight());
             }
@@ -1731,6 +1767,7 @@ public final class TranslucentBars {
             whole.scale(FROST_SCALE, FROST_SCALE);
             whole.drawRenderNode(blur);
             node.endRecording();
+            frosted = width > 0 && height > 0;
         }
 
         /** [size] pixels drawn {@link #FROST_SCALE} times smaller, rounded up so the copy covers it all. */
@@ -1741,6 +1778,7 @@ public final class TranslucentBars {
         /** Draws nothing this frame, for a bar out of sight. */
         void empty(int frame) {
             this.frame = frame;
+            frosted = false;
             node.setPosition(0, 0, 0, 0);
             node.beginRecording(0, 0);
             node.endRecording();
@@ -1751,6 +1789,8 @@ public final class TranslucentBars {
             host.getOverlay().remove(this);
             node.discardDisplayList();
             blur.discardDisplayList();
+            if (rim != null) rim.discard();
+            if (bubble != null) bubble.discard();
         }
 
         @Override
@@ -1762,12 +1802,87 @@ public final class TranslucentBars {
             int saved = canvas.save();
             canvas.translate(host.getScrollX(), host.getScrollY());
             canvas.drawRenderNode(node);
+            bend(canvas);
+            sheen(canvas);
             canvas.restoreToCount(saved);
             if (!drawn) {
                 drawn = true;
                 Logger.printDebug(() -> "See-through bars: frost drawn in " + host.getClass().getSimpleName()
                         + " scrolled " + host.getScrollX() + "," + host.getScrollY());
             }
+        }
+
+        /**
+         * The liquid glass bend over the frost, while Liquid glass on the bars is on and this
+         * Android has shaders: the rounded tab bar's pill bends all the way round, the top bar and
+         * an unrounded tab bar only along the bottom edge, with the box running past the glass on
+         * its other three, and the spot behind the selected tab magnifies the blur into a bubble,
+         * the way HushGram's glass tab bar does it.
+         */
+        private void bend(Canvas canvas) {
+            if (bendTold < 10) {
+                bendTold++;
+                Logger.printDebug(() -> "Liquid glass: bend check frosted=" + frosted
+                        + " on=" + GlassRefraction.on() + " supported=" + GlassRefraction.supported()
+                        + " inside=" + inside + " shown=" + shownAlpha
+                        + " tabBar=" + tabBar);
+            }
+            if (!frosted || !GlassRefraction.on() || !GlassRefraction.supported()) return;
+            int wide = inside.width();
+            int high = inside.height();
+            if (wide <= 0 || high <= 0) return;
+            // The bend's band is measured on the bar's own height.
+            float across = Math.min(wide, tabBar ? high : Math.max(1, barHigh));
+            if (corner > 0f) {
+                rimBox.set(0, 0, wide, high);
+                rim().paint(canvas, node, inside.left, inside.top, wide, high, rimBox, corner, across);
+            } else {
+                rimBox.set(-high, -high, wide + high, high);
+                rim().paint(canvas, node, inside.left, inside.top, wide, high, rimBox, 0f, across);
+            }
+            if (!tabBar || !RoundedTabBar.spotInWindow(bar, spot)) return;
+            bubbleBox.set(spot.left - areaWindow.left, spot.top - areaWindow.top,
+                    spot.right - areaWindow.left, spot.bottom - areaWindow.top);
+            if (bubbleBox.width() <= 0 || bubbleBox.height() <= 0) return;
+            bubble().paint(canvas, node, inside.left, inside.top, wide, high, bubbleBox,
+                    bubbleBox.height() / 2f);
+        }
+
+        /**
+         * The glass sheen HushGram's pill draws over its blur: a soft light at the top fading
+         * to the bottom, in the lighter shade on dark glass and the brighter one on light.
+         */
+        private void sheen(Canvas canvas) {
+            if (!frosted || !GlassRefraction.on() || !GlassRefraction.supported()) return;
+            boolean dark = darkGlass();
+            if (sheenTop != inside.top || sheenBottom != inside.bottom || sheenDark != dark) {
+                sheenTop = inside.top;
+                sheenBottom = inside.bottom;
+                sheenDark = dark;
+                sheenPaint.setShader(new LinearGradient(0, inside.top, 0, inside.bottom,
+                        dark ? 0x22ffffff : 0x40ffffff, 0x00ffffff, Shader.TileMode.CLAMP));
+            }
+            float radius = Math.min(corner, inside.height() / 2f);
+            sheenPaint.setAlpha(shownAlpha);
+            canvas.drawRoundRect(inside.left, inside.top, inside.right, inside.bottom,
+                    radius, radius, sheenPaint);
+        }
+
+        /** Whether the bar's glass reads dark, from the window's night mode. */
+        private boolean darkGlass() {
+            return (bar.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+        }
+
+        private GlassRefraction rim() {
+            if (rim == null) rim = new GlassRefraction();
+            return rim;
+        }
+
+        private GlassRefraction bubble() {
+            if (bubble == null) bubble = new GlassRefraction(false);
+            return bubble;
         }
 
         @Override
