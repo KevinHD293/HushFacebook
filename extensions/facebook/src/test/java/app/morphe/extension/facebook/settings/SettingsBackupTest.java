@@ -92,6 +92,7 @@ import app.morphe.extension.facebook.media.RecentlyWatched;
 import app.morphe.extension.facebook.misc.OpeningPause;
 import app.morphe.extension.facebook.misc.PostMenuItems;
 import app.morphe.extension.facebook.misc.ShareSheetItems;
+import app.morphe.extension.facebook.misc.ReelsTextSize;
 import app.morphe.extension.facebook.misc.RefreshRate;
 import app.morphe.extension.facebook.misc.TextSize;
 import app.morphe.extension.facebook.theme.AccentColor;
@@ -262,6 +263,7 @@ public class SettingsBackupTest {
         Settings.TEXT_SIZE.resetToDefault();
         Settings.NEW_ROW_MARK.resetToDefault();
         Settings.REFRESH_RATE.resetToDefault();
+        Settings.REELS_TEXT_SIZE.resetToDefault();
         Settings.ACCENT_COLOR.resetToDefault();
         Settings.VIDEO_SUBFOLDER.resetToDefault();
         Settings.PHOTO_SUBFOLDER.resetToDefault();
@@ -289,6 +291,9 @@ public class SettingsBackupTest {
         Settings.TAB_BAR_WIDTH.resetToDefault();
         Settings.TAB_BAR_HEIGHT.resetToDefault();
         Settings.TEXT_BOX_DARKNESS.resetToDefault();
+        Settings.POST_PICTURE_SIZE.resetToDefault();
+        Settings.COMMENT_PICTURE_SIZE.resetToDefault();
+        Settings.REEL_PICTURE_SIZE.resetToDefault();
         Settings.SEEN_MENU_TILES.resetToDefault();
         Settings.SEEN_SHARE_ITEMS.resetToDefault();
         Settings.HIDDEN_POST_MENU_ITEMS.resetToDefault();
@@ -336,13 +341,13 @@ public class SettingsBackupTest {
         for (Setting<?> setting : SettingsBackup.VALUES) {
             assertFalse(setting.key + " is carried and kept out at once", VALUES_STAY_OUT.containsKey(setting.key));
         }
-        assertEquals(Arrays.<Setting<?>>asList(Settings.HIDDEN_WORDS, Settings.KEPT_WORDS, Settings.HIDDEN_SOURCES, Settings.HIDDEN_FEED_TYPES, Settings.HIDE_POSTS_OVER_REACTIONS, Settings.HIDE_POSTS_OLDER_THAN, Settings.STORIES_TRAY_SIZE, Settings.REEL_CLEAN_RETURN, Settings.BURN_IN_GUARD, Settings.BURN_IN_WAIT, Settings.BURN_IN_LEVEL, Settings.GRAY_REELS_OVER, Settings.REEL_POST_DATE_STYLE, Settings.REELS_ORDER, Settings.HOLD_REACTION, Settings.COMMENTS_HEIGHT, Settings.RECENTLY_WATCHED_KEEP, Settings.CHAT_BACKGROUND_COLOR, Settings.HIDDEN_SHARE_ITEMS, Settings.HIDDEN_POST_MENU_ITEMS, Settings.HIDDEN_MENU_TILES, Settings.HOME_FEED, Settings.TAB_ORDER, Settings.SEE_THROUGH_OPACITY, Settings.SEE_THROUGH_BLUR, Settings.TAB_BAR_WIDTH, Settings.TAB_BAR_HEIGHT, Settings.AMOLED_BACKGROUND, Settings.AMOLED_LIGHT_BACKGROUND, Settings.HEADER_TEXT, Settings.HEADER_TEXT_FONT, Settings.SEEN_POSTS_KEEP, Settings.FOLD_POST_TEXT, Settings.FOLD_COMMENTS, Settings.FOLD_REEL_CAPTIONS, Settings.TEXT_BOX_DARKNESS, Settings.SAVE_TO,
+        assertEquals(Arrays.<Setting<?>>asList(Settings.HIDDEN_WORDS, Settings.KEPT_WORDS, Settings.HIDDEN_SOURCES, Settings.HIDDEN_FEED_TYPES, Settings.HIDE_POSTS_OVER_REACTIONS, Settings.HIDE_POSTS_OLDER_THAN, Settings.STORIES_TRAY_SIZE, Settings.REEL_CLEAN_RETURN, Settings.BURN_IN_GUARD, Settings.BURN_IN_WAIT, Settings.BURN_IN_LEVEL, Settings.GRAY_REELS_OVER, Settings.REEL_POST_DATE_STYLE, Settings.REELS_ORDER, Settings.HOLD_REACTION, Settings.COMMENTS_HEIGHT, Settings.RECENTLY_WATCHED_KEEP, Settings.CHAT_BACKGROUND_COLOR, Settings.HIDDEN_SHARE_ITEMS, Settings.HIDDEN_POST_MENU_ITEMS, Settings.HIDDEN_MENU_TILES, Settings.HOME_FEED, Settings.TAB_ORDER, Settings.SEE_THROUGH_OPACITY, Settings.SEE_THROUGH_BLUR, Settings.TAB_BAR_WIDTH, Settings.TAB_BAR_HEIGHT, Settings.AMOLED_BACKGROUND, Settings.AMOLED_LIGHT_BACKGROUND, Settings.HEADER_TEXT, Settings.HEADER_TEXT_FONT, Settings.POST_PICTURE_SIZE, Settings.COMMENT_PICTURE_SIZE, Settings.REEL_PICTURE_SIZE, Settings.SEEN_POSTS_KEEP, Settings.FOLD_POST_TEXT, Settings.FOLD_COMMENTS, Settings.FOLD_REEL_CAPTIONS, Settings.TEXT_BOX_DARKNESS, Settings.SAVE_TO,
                 Settings.SAVE_FOLDER, Settings.VIDEO_SUBFOLDER, Settings.PHOTO_SUBFOLDER, Settings.DOWNLOAD_QUALITY,
                 Settings.FILENAME_TEMPLATE, Settings.PHOTO_FILENAME_TEMPLATE, Settings.DOWNLOAD_ACTION, Settings.SEND_TO_APP,
                 Settings.START_TAB, Settings.FEEDS_SUBTAB, Settings.COMMENT_ORDER, Settings.PLAYBACK_QUALITY,
                 Settings.REELS_PLAYBACK_QUALITY, Settings.STORIES_PLAYBACK_QUALITY, Settings.VIDEO_BUFFER, Settings.QUIET_HOURS_FROM,
                 Settings.QUIET_HOURS_UNTIL, Settings.APP_LOCK_AFTER, Settings.OPENING_PAUSE_LENGTH, Settings.BREAK_AFTER,
-                Settings.BREAK_LENGTH, Settings.TEXT_SIZE, Settings.REFRESH_RATE, Settings.NEW_ROW_MARK, Settings.ACCENT_COLOR, Settings.ACCENT_CUSTOM, Settings.LOGO_EMOJI, Settings.BADGE_COLOR, Settings.LOGO_COLOR, Settings.TAB_COLOR), SettingsBackup.VALUES);
+                Settings.BREAK_LENGTH, Settings.TEXT_SIZE, Settings.REELS_TEXT_SIZE, Settings.REFRESH_RATE, Settings.NEW_ROW_MARK, Settings.ACCENT_COLOR, Settings.ACCENT_CUSTOM, Settings.LOGO_EMOJI, Settings.BADGE_COLOR, Settings.LOGO_COLOR, Settings.TAB_COLOR), SettingsBackup.VALUES);
         assertEquals(Settings.SAVE_TO, SettingsBackup.TO);
         assertEquals(Settings.HIDDEN_WORDS, SettingsBackup.HIDDEN);
         assertEquals(Settings.KEPT_WORDS, SettingsBackup.KEPT);
@@ -377,6 +382,7 @@ public class SettingsBackupTest {
         assertEquals(Settings.QUIET_HOURS_UNTIL, SettingsBackup.QUIET_UNTIL);
         assertEquals(Settings.TEXT_SIZE, SettingsBackup.TEXT_SIZE);
         assertEquals(Settings.REFRESH_RATE, SettingsBackup.REFRESH_RATE);
+        assertEquals(Settings.REELS_TEXT_SIZE, SettingsBackup.REELS_TEXT_SIZE);
         assertEquals(Settings.NEW_ROW_MARK, SettingsBackup.NEW_ROW_MARK);
         assertEquals(Settings.HEADER_TEXT_FONT, SettingsBackup.HEADER_FONT);
         assertEquals(Settings.ACCENT_COLOR, SettingsBackup.ACCENT);
@@ -1662,6 +1668,8 @@ public class SettingsBackupTest {
         Settings.TAB_BAR_WIDTH.save("90");
         Settings.TAB_BAR_HEIGHT.save("120");
         Settings.STORIES_TRAY_SIZE.save("72");
+        Settings.POST_PICTURE_SIZE.save("52");
+        Settings.COMMENT_PICTURE_SIZE.save("32");
         String file = SettingsBackup.create();
         JSONObject carried = new JSONObject(file).getJSONObject("settings");
         assertEquals("40", carried.get(Settings.SEE_THROUGH_OPACITY.key));
@@ -1670,23 +1678,29 @@ public class SettingsBackupTest {
         assertEquals("90", carried.get(Settings.TAB_BAR_WIDTH.key));
         assertEquals("120", carried.get(Settings.TAB_BAR_HEIGHT.key));
         assertEquals("72", carried.get(Settings.STORIES_TRAY_SIZE.key));
+        assertEquals("52", carried.get(Settings.POST_PICTURE_SIZE.key));
+        assertEquals("32", carried.get(Settings.COMMENT_PICTURE_SIZE.key));
         for (StringSetting number : SettingsBackup.NUMBERS) number.resetToDefault();
 
         SettingsBackup.Snapshot snapshot = SettingsBackup.parse(file);
-        assertEquals(6, snapshot.numberChanges().size());
-        assertEquals(6, SettingsBackup.apply(snapshot));
+        assertEquals(8, snapshot.numberChanges().size());
+        assertEquals(8, SettingsBackup.apply(snapshot));
         assertEquals("40", Settings.SEE_THROUGH_OPACITY.savedValue());
         assertEquals("85", Settings.TEXT_BOX_DARKNESS.savedValue());
         assertEquals("10", Settings.BURN_IN_LEVEL.savedValue());
         assertEquals("90", Settings.TAB_BAR_WIDTH.savedValue());
         assertEquals("120", Settings.TAB_BAR_HEIGHT.savedValue());
         assertEquals("72", Settings.STORIES_TRAY_SIZE.savedValue());
+        assertEquals("52", Settings.POST_PICTURE_SIZE.savedValue());
+        assertEquals("32", Settings.COMMENT_PICTURE_SIZE.savedValue());
         assertEquals("a file read back is the file", file, SettingsBackup.create());
         assertEquals(0, SettingsBackup.parse(file).changes().size());
         assertEquals("The Bar opacity row will be set to 40.",
                 SettingsBackupPreference.numberSentence(SettingsBackup.OPACITY, "40"));
         assertEquals("The Box darkness row will go back to its default.",
                 SettingsBackupPreference.numberSentence(SettingsBackup.BOX_DARKNESS, ""));
+        assertEquals("The Picture size on comments row will be set to 32.",
+                SettingsBackupPreference.numberSentence(SettingsBackup.COMMENT_PICTURE_SIZE, "32"));
         for (StringSetting number : SettingsBackup.NUMBERS) SettingsBackupPreference.numberTitle(number);
 
         // A number saved some other way goes out as its row would keep it, or blank past its field.
@@ -3444,6 +3458,62 @@ public class SettingsBackupTest {
                 SettingsBackupPreference.refreshRateSentence(RefreshRate.Rate.HIGHEST));
         assertEquals("Facebook will run at the refresh rate your phone picks for it.",
                 SettingsBackupPreference.refreshRateSentence(RefreshRate.Rate.FACEBOOK));
+    }
+
+    /**
+     * Text size on the Reels tab (#649) goes out as its file value and comes back only as one this
+     * build offers, with a sentence in the preview: anything else, or a value that isn't text,
+     * refuses the file, and a file from before it was carried leaves it alone.
+     */
+    @Test
+    public void theReelsTextSizeRoundTripsAndComesBackOnlyAsOneThisBuildOffers() throws Exception {
+        for (ReelsTextSize.Size choice : ReelsTextSize.Size.values()) {
+            ReelsTextSize.Size other = choice == ReelsTextSize.Size.P130 ? ReelsTextSize.Size.P85 : ReelsTextSize.Size.P130;
+            Settings.REELS_TEXT_SIZE.save(choice);
+            String file = SettingsBackup.create();
+            assertEquals(choice.fileValue, new JSONObject(file).getJSONObject("settings").get(SettingsBackup.REELS_TEXT_SIZE.key));
+            Settings.REELS_TEXT_SIZE.save(other);
+
+            SettingsBackup.Snapshot snapshot = SettingsBackup.parse(file);
+            assertEquals(choice, snapshot.reelsTextSize);
+            assertEquals(choice, snapshot.reelsTextSizeChange());
+            Map<Setting<?>, Object> expected = new LinkedHashMap<>();
+            expected.put(SettingsBackup.REELS_TEXT_SIZE, choice);
+            assertEquals(expected, snapshot.changes());
+            assertEquals(1, SettingsBackup.apply(snapshot));
+            assertEquals(choice, Settings.REELS_TEXT_SIZE.savedValue());
+            assertEquals("a file read back is the file", file, SettingsBackup.create());
+            assertEquals("the same size again changes nothing", 0, SettingsBackup.parse(file).changes().size());
+            Bundle state = SettingsBackup.parse(file).toBundle();
+            assertEquals("a preview kept across a rebuild keeps it", choice, SettingsBackup.Snapshot.fromBundle(state).reelsTextSize);
+        }
+
+        Settings.REELS_TEXT_SIZE.save(ReelsTextSize.Size.P120);
+        String file = SettingsBackup.create();
+        Map<String, ?> before = store();
+        for (Object refused : new Object[]{"P130", "SAME", "130%", "75", "", 130, true, JSONObject.NULL,
+                new JSONObject(), new org.json.JSONArray()}) {
+            JSONObject hostile = new JSONObject(file);
+            hostile.getJSONObject("settings").put(SettingsBackup.REELS_TEXT_SIZE.key, refused);
+            try {
+                SettingsBackup.parse(hostile.toString());
+                fail("a file with the Reels text size " + printable(String.valueOf(refused)) + " was read");
+            } catch (SettingsBackup.Rejected rejected) {
+                assertEquals(printable(String.valueOf(refused)), SettingsBackup.Reason.VALUE, rejected.reason);
+            }
+        }
+        assertEquals("a refused file wrote something", before, store());
+
+        SettingsBackup.Snapshot older = SettingsBackup.parse(fileWith(Settings.HIDE_SUGGESTED_POSTS, false));
+        assertNull(older.reelsTextSize);
+        assertNull(older.reelsTextSizeChange());
+        SettingsBackup.apply(older);
+        assertEquals(ReelsTextSize.Size.P120, Settings.REELS_TEXT_SIZE.savedValue());
+
+        assertEquals("Text on the Reels tab will follow Text size.",
+                SettingsBackupPreference.reelsTextSizeSentence(ReelsTextSize.Size.SAME));
+        assertEquals("Text on the Reels tab will be 130% of the size your phone's font size setting gives it.",
+                SettingsBackupPreference.reelsTextSizeSentence(ReelsTextSize.Size.P130));
     }
 
     /**

@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 
 import app.morphe.extension.facebook.download.MenuTop;
 import app.morphe.extension.facebook.media.PostMenuSpeed;
+import app.morphe.extension.facebook.navigation.GlassSheet;
 import app.morphe.extension.facebook.settings.FamilyNames;
 import app.morphe.extension.facebook.settings.PatchFamily;
 import app.morphe.extension.facebook.settings.Settings;
@@ -105,6 +106,8 @@ public final class PostMenuItems {
     static final String REMIX_ICON = "ARROWS_SQUARE_ADD";
     static final String REMIX_ROW = "fds_control_remix_video";
     static final String REMIX = "REMIX";
+    /** What 0.25.0 wrote down for {@link #REMIX_ROW}, read as {@link #REMIX} now (#475). */
+    private static final String OLD_REMIX = "REMIX_VIDEO";
 
     /** What a few reel kinds still start with when their id had a wrapping the list doesn't take off. */
     private static final String[] KIND_WRAPS = {"FB_CONTROL_TYPE_", "FB_CONTROL_"};
@@ -230,6 +233,8 @@ public final class PostMenuItems {
         } catch (Throwable failure) {
             HookStatus.threw(FamilyNames.VIDEO_DOWNLOAD, "post menu Download on the first page", failure);
         }
+        // The sheet shows after this, and its window gets the frost once it's up (#641).
+        if (PatchFamily.POST_MENU_ITEMS.inBuild()) GlassSheet.menuSorted();
     }
 
     /**
@@ -858,7 +863,8 @@ public final class PostMenuItems {
      */
     public static String clean(@Nullable String saved) {
         StringBuilder list = new StringBuilder();
-        for (String kind : parse(saved)) {
+        // As written, so a settings file from an older build still reads as clean.
+        for (String kind : parse(saved, false)) {
             int length = list.length() == 0 ? kind.length() : list.length() + 1 + kind.length();
             if (length > MAX_HIDDEN_CHARS) break;
             if (list.length() > 0) list.append(',');
@@ -958,13 +964,20 @@ public final class PostMenuItems {
         reelIdName = null;
     }
 
-    /** The kinds in a saved list, in order, each once. Anything that isn't a kind is dropped. */
+    /**
+     * The kinds in a saved list, in order, each once, a kind an older build wrote down read as this
+     * one names it. Anything that isn't a kind is dropped.
+     */
     static Set<String> parse(@Nullable String saved) {
+        return parse(saved, true);
+    }
+
+    private static Set<String> parse(@Nullable String saved, boolean renamed) {
         Set<String> kinds = new LinkedHashSet<>();
         if (saved == null) return kinds;
         for (String part : saved.split(",")) {
             String kind = part.trim();
-            if (KIND.matcher(kind).matches()) kinds.add(kind);
+            if (KIND.matcher(kind).matches()) kinds.add(renamed && OLD_REMIX.equals(kind) ? REMIX : kind);
         }
         return kinds;
     }

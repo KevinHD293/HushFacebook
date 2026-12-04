@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -27,6 +28,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import app.morphe.extension.facebook.comments.OpenSheets;
 import app.morphe.extension.facebook.navigation.TranslucentBars;
 import app.morphe.extension.facebook.reels.CaptionRoom;
 import app.morphe.extension.facebook.reels.SeekPreviewRoom;
@@ -51,7 +53,8 @@ import app.morphe.extension.shared.settings.HushfacebookPause;
  * the bar and its time instead of leaving the last reel's stopped there, until a reel takes the
  * scrubber ({@link #mounts}). When the switch changes with Reels open, {@link #looksAgain} has the
  * scrubber's next progress update give the bar the look the switch now asks for, and turned on, it
- * lifts a playing reel's caption above the bar ({@link #liftFooters}). Older builds' viewer used a bottom bar
+ * lifts a playing reel's caption above the bar ({@link #liftFooters}). While a comment sheet shows, the
+ * kept bar and its time step aside ({@link #stepsAsideForSheet}). Older builds' viewer used a bottom bar
  * (FbShortsViewerBottomSeekBarPlugin), which has two sizes. Facebook
  * makes it full size, with the thumb showing and the bar taking drags, when it shows a reel's
  * controls or while you scrub, and shrinks it to a line 2 dp high with the thumb hidden and drags
@@ -105,6 +108,24 @@ public final class ProgressBar {
     /** Counted each time the kept bar's next move is set by {@link #barWaitMs} instead of Facebook's wait. */
     static final String BAR_SMOOTHED = "Reel bar moved smoothly";
 
+    /** Counted each time the kept bar and its time step aside for a comment sheet ({@link #stepsAsideForSheet}). */
+    static final String BAR_UNDER_SHEET = "Reel bar hidden under comments";
+
+    /**
+     * How long after a reel's window loses or gets back its focus the kept bar looks at the comment
+     * sheets again, in ms: once as the sheet starts to slide, once after it has.
+     */
+    static final long[] SHEET_LOOK_MS = {120, 600};
+
+    /** The kept bars hidden for a comment sheet, each with how it and its time label were. */
+    private static final Map<View, SheetHold> sheetHolds = new WeakHashMap<>();
+
+    /** Every bar a progress update has drawn, with its time label, for the windows' focus to look at. */
+    private static final Map<View, WeakReference<ViewGroup>> sheetBars = new WeakHashMap<>();
+
+    /** The reel windows watched for a comment sheet's window opening or closing over them. */
+    private static final Set<ViewTreeObserver> sheetWindows = Collections.newSetFromMap(new WeakHashMap<>());
+
     /**
      * The kept bar's shortest wait between moves, in ms, so it moves at most 30 times a second.
      * Every move redraws the Reels window: at a frame's wait (16 ms) the window drew about 55 times a
@@ -121,6 +142,62 @@ public final class ProgressBar {
 
     /** Counted each time a reel's footer is kept in its paused layout, with the caption above the bar. */
     static final String FOOTER_LIFTED = "Reel caption kept above the bar";
+
+    /**
+     * Counted each time a playing reel's footer is left to drop by the kept bar, with Show a reel's
+     * time off, so there's no empty row where the time would go (#649).
+     */
+    static final String FOOTER_LEFT_DOWN = "Reel caption left down by the bar with the time off";
+
+    /**
+     * Counted each time a playing reel's caption or buttons get room above the kept bar, with Show a
+     * reel's time off (#649).
+     */
+    static final String FOOTER_BAR_ROOM = "Reel caption given room above the bar with the time off";
+
+    /**
+     * Counted each time a reel's caption or buttons get Facebook's paused lift with Show a reel's
+     * time on, where Facebook left them its playing layout under the kept time (#646).
+     */
+    static final String FOOTER_TIME_ROOM = "Reel caption given room above the bar and its time";
+
+    /** The hook {@link #playingRoom} is reported under. */
+    static final String FOOTER_ROOM_HOOK = "playing reel caption room";
+
+    /** The name of the footer status a playing reel's footer has: Facebook's enum value. */
+    static final String STATUS_HIDDEN = "HIDDEN";
+
+    /** The name of the footer status a dragged bar's footer has, which lays its caption out itself. */
+    static final String STATUS_DRAGGING = "DRAGGING";
+
+    /** The name of the footer status a paused reel's footer has, which Facebook lifts itself. */
+    static final String STATUS_VISIBLE = "VISIBLE";
+
+    /** What {@link #footerStatus} records for a footer handed no status. */
+    private static final String NO_STATUS = "none";
+
+    /**
+     * The least room {@link #playingRoom} gives, in dp: Facebook's playing layout ends the caption
+     * 12 dp above the reel's foot, and the kept bar's box starts 34 dp above it (emulator, 1080 by
+     * 2400 at 420 dpi: caption to 2158 over the bar from 2101, the reel's foot at 2190).
+     */
+    static final float BAR_ROOM_DP = 24f;
+
+    /**
+     * The row the time takes under a paused reel's caption, in dp (emulator: 2039 to 2096). A
+     * playing reel's room is Facebook's paused lift less this row, so the caption ends where the
+     * time would and the bar keeps the gap it has paused.
+     */
+    static final float TIME_ROW_DP = 21f;
+
+    /**
+     * The name of the footer status {@link #footerStatus} last saw on this thread, {@link #NO_STATUS}
+     * for none, or null when it hasn't run since {@link #playingRoom} last read it.
+     */
+    private static final ThreadLocal<String> footerSeen = new ThreadLocal<>();
+
+    /** The paused lift, status, time switch and room {@link #playingRoom} last logged, so each change logs once. */
+    private static volatile String loggedRoom;
 
     /** Counted each time the scrubber looks for the reel's video on another player. */
     static final String BORROWED_VIDEO = "Reel scrubber looked for the reel on another player";
@@ -212,6 +289,16 @@ public final class ProgressBar {
 
     /** Counted each time a reel's bar update is run again because nothing had drawn the reel since its light mount. */
     static final String UPDATE_AGAIN = "Reel bar update run again after a hand-over";
+
+    /** Counted each time a scrubber reloaded on its reel, with nothing drawn since, is handed that reel again by Facebook's registry (#632). */
+    static final String HELD_HAND_OVER = "Reel bar handed its reel again after a reload that drew nothing";
+
+    /**
+     * The watch's run at which a scrubber reloaded on the reel it held, with nothing drawn since, is
+     * handed that reel again: the second, about a second after the reload, once one more run of the
+     * update has had its chance to draw (#632).
+     */
+    static final int HELD_HAND_OVER_RUN = 2;
 
     /** Counted each time a reel's bar still marked as hidden for a scroll is shown, the scroll having ended long before. */
     static final String SCROLL_ENDED = "Reel bar shown after a scroll that never reported its end";
@@ -337,6 +424,12 @@ public final class ProgressBar {
     private static final Map<View, HandOver> handOvers = new WeakHashMap<>();
 
     /**
+     * Each time label's scrubber, from that scrubber's last load or light mount, so a hand-over's
+     * debug line can say which scrubber Facebook's registry picked (#505).
+     */
+    private static final Map<View, WeakReference<Object>> scrubbers = new WeakHashMap<>();
+
+    /**
      * A scrubber Facebook's light mount just handed a reel, watched from the mount until its progress
      * update first draws that reel ({@link #refreshesTime} is reached), the next mount, or {@link
      * #UPDATE_CHECKS} checks.
@@ -346,6 +439,10 @@ public final class ProgressBar {
         @Nullable final String reel;
         int checks;
         int runs;
+        /** Started by a load, not a light mount. */
+        boolean loaded;
+        /** Started by a load of the reel the scrubber's last load took, which nothing drew since (#632). */
+        boolean reloaded;
 
         Watch(Object scrubber, @Nullable String reel) {
             this.scrubber = new WeakReference<>(scrubber);
@@ -441,6 +538,10 @@ public final class ProgressBar {
 
         void handOver(Object registry, Object context, Object session, Object reel, Object host, Object surface,
                       Object origin, @Nullable Integer key, int index);
+
+        /** Facebook's registry handing [scrubber] the reel it holds again, as {@link #handOverHeld} does. */
+        default void handOverHeld(Object scrubber) {
+        }
     }
 
     /** The hand-over {@link #missesHandOver} is holding for a scrubber's load. */
@@ -458,6 +559,9 @@ public final class ProgressBar {
 
     /** Whether the registry runs now because {@link #registryNoPlayer} ran its hand-over again. */
     private static boolean askingAgain;
+
+    /** Whether the registry runs now because {@link #handOverHeldAgain} asked it to hand a reloaded scrubber its reel. */
+    private static boolean handingHeld;
 
     /** The label of the hand-over running now, between {@link #handsOver} and {@link #leftOnLastReel}. */
     @Nullable
@@ -507,6 +611,7 @@ public final class ProgressBar {
     /** Forgets every hand-over and the scrubber last picked, for tests, which share one process. */
     static void forgetHandOversForTests() {
         handOvers.clear();
+        scrubbers.clear();
         handingOver = null;
         lastLabel = null;
         lastBar = null;
@@ -518,6 +623,7 @@ public final class ProgressBar {
         noPlayerAsk = null;
         noPlayerTries = 0;
         askingAgain = false;
+        handingHeld = false;
     }
 
     private ProgressBar() {
@@ -776,12 +882,15 @@ public final class ProgressBar {
      * The hook in the registry, right ahead of {@link #registryAsks}, with every argument of the call
      * as Facebook got it. Kept as the hand-over to run again until the call hides every bar, finds no
      * scrubber or ends, so {@link #registryNoPlayer} can run it once the reel's player can be made.
+     * A call {@link #handOverHeldAgain} made keeps nothing, and leaves one of Facebook's own waiting
+     * for its player as it was.
      */
     public static void asksHandOver(@Nullable Object registry, @Nullable Object context, @Nullable Object session,
                                     @Nullable Object reel, @Nullable Object host, @Nullable Object surface,
                                     @Nullable Object origin, @Nullable Integer key, int index) {
         try {
             currentAsk = null;
+            if (handingHeld) return;
             if (!askingAgain) {
                 noPlayerAsk = null;
                 noPlayerTries = 0;
@@ -872,6 +981,14 @@ public final class ProgressBar {
                                      Object origin, @Nullable Integer key, int index) {
     }
 
+    /**
+     * Filled in by the patch: Facebook's registry hand-over of the reel [scrubber] holds, on the
+     * scrubber's own session, reel, surface and origin, with the scrubber as the registry's pick.
+     * Does nothing until filled.
+     */
+    public static void handOverHeld(Object scrubber) {
+    }
+
     /** Filled in by the patch: [scrubber]'s bar info. Answers null until filled. */
     @Nullable
     public static Object heldBarInfo(Object scrubber) {
@@ -918,6 +1035,39 @@ public final class ProgressBar {
     }
 
     /**
+     * Has Facebook's registry hand [scrubber] the reel it holds again. The full-screen viewer binds a
+     * feed video's scrubber to the player's event bus with no hand-over, and when Facebook then moves
+     * the player to another view it reloads the scrubber on that same bus, which has no player left:
+     * the bar never draws, its time stays at 0:00, and a drag moves the thumb and seeks nothing
+     * (#632). Only the registry's hand-over takes the bus the reel's player has now, which is why
+     * swiping to another video and back fixed the bar. As in {@link #runHandOverAgain}, the bar info is
+     * taken away for the call and comes back unless the hand-over built another.
+     */
+    private static void handOverHeldAgain(Object scrubber, @Nullable String reel) {
+        try {
+            HookStatus.counted(FAMILY, HELD_HAND_OVER);
+            Logger.printDebug(() -> "Reel bar: scrubber " + Integer.toHexString(System.identityHashCode(scrubber)) + " reloaded "
+                    + reelName(reel) + " and nothing drew it since, so Facebook's registry hands it that reel again");
+            handingHeld = true;
+            Object info = barInfoSwapped(scrubber, null);
+            try {
+                HandOverAgain forced = handOverAgainForTests;
+                if (forced != null) {
+                    forced.handOverHeld(scrubber);
+                } else {
+                    handOverHeld(scrubber);
+                }
+            } finally {
+                handingHeld = false;
+                Object built = barInfoSwapped(scrubber, info);
+                if (built != null) barInfoSwapped(scrubber, built);
+            }
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, "reel hand-over again", failure);
+        }
+    }
+
+    /**
      * The hook in Facebook's Reels scrubber registry as a new reel shows, once it has picked the
      * scrubber, with that scrubber's time label and bar, the id of the reel the scrubber holds (its
      * bar info's) and the id of the reel on screen. Facebook goes on to hand the scrubber the reel,
@@ -927,12 +1077,22 @@ public final class ProgressBar {
      * #120). While the bar is kept, this notes a hand-over to another reel for
      * {@link #leftOnLastReel}. The reel the scrubber holds coming back on screen ends any such hold
      * and shows the bar again.
+     *
+     * <p>While the bar is kept, a pick that goes no further says so in the debug log, naming the
+     * scrubber and whether it's on screen: one with no time label, or one already holding the reel
+     * shown, which Facebook hands nothing (#505).
      */
     public static void handsOver(@Nullable ViewGroup label, @Nullable View bar, @Nullable String held, @Nullable String shown) {
         try {
             handingOver = null;
             missedHandOver = null;
-            if (label == null) return;
+            if (label == null) {
+                if (barKept()) {
+                    Logger.printDebug(() -> "Reel bar: Facebook's registry picked a scrubber with no time label for "
+                            + reelName(shown) + " (it holds " + reelName(held) + "), so the bar can't follow");
+                }
+                return;
+            }
             lastLabel = new WeakReference<>(label);
             lastBar = new WeakReference<>(bar);
             lastShown = shown;
@@ -940,6 +1100,9 @@ public final class ProgressBar {
                 HandOver over = handOvers.remove(label);
                 if (over != null && showBarAgain(over)) {
                     Logger.printDebug(() -> "Reel bar: " + reelName(shown) + " is back on screen, the bar shows again");
+                } else if (barKept()) {
+                    Logger.printDebug(() -> "Reel bar: " + scrubberSeen(label) + " already holds " + reelName(shown)
+                            + ", so Facebook hands nothing over");
                 }
                 return;
             }
@@ -960,10 +1123,35 @@ public final class ProgressBar {
             }
             handOvers.put(label, over);
             handingOver = new WeakReference<>(label);
-            Logger.printDebug(() -> "Reel bar: handing the bar from " + reelName(held) + " to " + reelName(shown));
+            Logger.printDebug(() -> "Reel bar: handing the bar from " + reelName(held) + " to " + reelName(shown)
+                    + " on " + scrubberSeen(label));
         } catch (Throwable failure) {
             HookStatus.threw(FAMILY, "reel hand-over", failure);
         }
+    }
+
+    /**
+     * A load or light mount of a scrubber whose views hold no time label. Either one makes the
+     * scrubber the registry's pick, and a pick with no label hands the next reel to a bar no one sees
+     * while the one on screen stays on the last reel, so while the bar is kept this says which (#505).
+     */
+    private static void noLabel(@Nullable Object scrubber, String what) {
+        if (scrubber == null || !barKept()) return;
+        Logger.printDebug(() -> "Reel bar: scrubber " + Integer.toHexString(System.identityHashCode(scrubber)) + " "
+                + what + " with no time label, so no bar can show it");
+    }
+
+    /** Whether Keep the progress bar is on, once settings can be read. */
+    private static boolean barKept() {
+        return Utils.settingsReady() && Settings.KEEP_PROGRESS_BAR.get();
+    }
+
+    /** The scrubber that last loaded or mounted with {@code label}, and whether it's on screen, for a debug line. */
+    private static String scrubberSeen(ViewGroup label) {
+        WeakReference<Object> held = scrubbers.get(label);
+        Object scrubber = held == null ? null : held.get();
+        String name = scrubber == null ? "an unseen scrubber" : "scrubber " + Integer.toHexString(System.identityHashCode(scrubber));
+        return name + (label.isShown() ? " (on screen)" : " (off screen)");
     }
 
     /**
@@ -988,7 +1176,11 @@ public final class ProgressBar {
      */
     public static void mounts(@Nullable ViewGroup label, @Nullable Object scrubber) {
         try {
-            if (label == null) return;
+            if (label == null) {
+                noLabel(scrubber, "took a reel");
+                return;
+            }
+            if (scrubber != null) scrubbers.put(label, new WeakReference<>(scrubber));
             CaptionRoom.mounted(label);
             ReelBarFollow.mounted(label);
             TranslucentBars.controlsMounted();
@@ -1010,13 +1202,25 @@ public final class ProgressBar {
      * with no hand-over and no light mount, as after a feed refresh (#120), so a hold on its bar ends
      * here as it does at a mount, and the scrubber is watched until its update draws the reel. A
      * hand-over that came just too early for this scrubber runs again once the load is through.
+     * A load of the reel the scrubber's last load took, with nothing drawn since, is a reload, which
+     * {@link #check} looks at again if it draws nothing either (#632).
      */
     public static void loads(@Nullable ViewGroup label, @Nullable Object scrubber, @Nullable String reel) {
         try {
-            if (label == null) return;
+            if (label == null) {
+                noLabel(scrubber, "loaded " + reelName(reel));
+                return;
+            }
+            if (scrubber != null) scrubbers.put(label, new WeakReference<>(scrubber));
             TranslucentBars.controlsMounted();
             HandOver over = handOvers.remove(label);
-            watch(label, scrubber, reel);
+            Watch before = watches.get(label);
+            Watch watch = watch(label, scrubber, reel);
+            if (watch != null) {
+                watch.loaded = true;
+                watch.reloaded = before != null && before.loaded && reel != null && reel.equals(before.reel)
+                        && before.scrubber.get() == scrubber;
+            }
             boolean back = over != null && showBarAgain(over);
             Logger.printDebug(() -> "Reel bar: scrubber " + Integer.toHexString(System.identityHashCode(scrubber))
                     + " loaded " + reelName(reel) + (back ? ", so its bar shows again" : ""));
@@ -1074,23 +1278,29 @@ public final class ProgressBar {
         }
     }
 
-    /** Starts watching [label]'s scrubber after a light mount while the bar is kept, in place of any earlier watch. */
-    private static void watch(View label, @Nullable Object scrubber, @Nullable String reel) {
+    /**
+     * Starts watching [label]'s scrubber after a light mount or a load while the bar is kept, in place
+     * of any earlier watch, and answers the new watch, or null when there's none.
+     */
+    @Nullable
+    private static Watch watch(View label, @Nullable Object scrubber, @Nullable String reel) {
         if (scrubber == null || !Utils.settingsReady() || !Settings.KEEP_PROGRESS_BAR.get()) {
             watches.remove(label);
-            return;
+            return null;
         }
         Watch watch = new Watch(scrubber, reel);
         watches.put(label, watch);
         WeakReference<View> held = new WeakReference<>(label);
         Utils.runOnMainThreadDelayed(() -> check(held, watch), UPDATE_CHECK_MS);
+        return watch;
     }
 
     /**
      * One check of a watch {@link #watch} started: unless its scrubber's update drew the reel, another
      * mount took the label or the switch went off, runs the update again and checks again later.
      * While the bar is hidden for holding the last reel there's nothing of the reel's own to draw, so
-     * only the next check comes.
+     * only the next check comes. A reload on screen that still drew nothing at the {@link
+     * #HELD_HAND_OVER_RUN}th run has the registry hand the scrubber its reel again first (#632).
      */
     private static void check(WeakReference<View> held, Watch watch) {
         try {
@@ -1106,6 +1316,11 @@ public final class ProgressBar {
                 HookStatus.invoked(FAMILY);
                 HookStatus.bound(FAMILY, "reel bar update again");
                 watch.runs++;
+                if (watch.runs == HELD_HAND_OVER_RUN && watch.reloaded && over == null && label.isShown()) {
+                    handOverHeldAgain(scrubber, watch.reel);
+                    // A hand-over that went through ran the light mount, which started a watch of its own.
+                    if (watches.get(label) != watch) return;
+                }
                 HookStatus.counted(FAMILY, UPDATE_AGAIN);
                 if (watch.runs == 1) {
                     Logger.printDebug(() -> "Reel bar: nothing drew " + reelName(watch.reel) + " since Facebook handed over the bar, so its update runs again");
@@ -1353,6 +1568,8 @@ public final class ProgressBar {
      * still holds the last reel, so while the bar is kept this hides the bar and its time label
      * (invisible, which keeps the layout) instead of leaving them stopped on the last reel, and
      * {@link #lookFor} keeps Facebook's looks from showing them until a reel takes the scrubber.
+     * A hand-over {@link #handOverHeldAgain} asked for was of the reel the scrubber still holds, so
+     * one that stops short leaves the bar as it was.
      */
     public static void leftOnLastReel() {
         try {
@@ -1363,6 +1580,12 @@ public final class ProgressBar {
             if (label == null) return;
             HandOver over = handOvers.get(label);
             if (over == null || over.mounted) return;
+            if (handingHeld) {
+                handOvers.remove(label);
+                Logger.printDebug(() -> "Reel bar: Facebook's registry stopped short of handing " + reelName(over.shown)
+                        + " again, so the bar stays as it was");
+                return;
+            }
             if (!Utils.settingsReady() || !Settings.KEEP_PROGRESS_BAR.get()) return;
             hide(label, over);
             HookStatus.counted(FAMILY, LAST_REEL_HIDDEN);
@@ -1560,6 +1783,13 @@ public final class ProgressBar {
             if (watch != null && watch.runs > 0) {
                 Logger.printDebug(() -> "Reel bar: " + reelName(watch.reel) + " drew after its update ran again " + watch.runs + " time(s)");
             }
+            if (bar != null) {
+                sheetBars.put(bar, new WeakReference<>(label));
+                watchSheets(bar);
+                if (stepsAsideForSheet(label, bar)) return false;
+                // The comment box's button can lie over the kept bar's lower half (#505, #631).
+                if (Utils.settingsReady() && Settings.KEEP_PROGRESS_BAR.get()) BarOnTop.check(bar);
+            }
             if (!showsTime()) return false;
             HandOver over = handOvers.get(label);
             if (over != null && over.hidden) return false;
@@ -1576,6 +1806,87 @@ public final class ProgressBar {
         } catch (Throwable failure) {
             HookStatus.threw(FAMILY, "reel time", failure);
             return false;
+        }
+    }
+
+    /**
+     * Hides the kept bar and its time while a comment sheet shows, and puts both back as they were once
+     * none does, unless Facebook changed them since. A comment sheet is a window of its own, and it can
+     * end above a three-button navigation bar: the kept bar, along the bottom of the reel behind it,
+     * showed in the strip between the two and moved as the reel played, right where a tap meant for the
+     * sheet or the back button lands (#535). Asked on every progress update, and by {@link #watchSheets}
+     * as a sheet opens or closes, since a reel paused under its comments has no updates. A bar a
+     * hand-over hid ({@link #leftOnLastReel}) is the hand-over's. True while the bar is hidden.
+     */
+    static boolean stepsAsideForSheet(ViewGroup label, View bar) {
+        HandOver over = handOvers.get(label);
+        if (over != null && over.hidden) {
+            sheetHolds.remove(bar);
+            return false;
+        }
+        boolean aside = Utils.settingsReady() && Settings.KEEP_PROGRESS_BAR.get() && OpenSheets.anyShown();
+        SheetHold hold = sheetHolds.get(bar);
+        if (aside) {
+            if (hold == null) {
+                sheetHolds.put(bar, new SheetHold(bar.getVisibility(), label.getVisibility()));
+                HookStatus.counted(FAMILY, BAR_UNDER_SHEET);
+                Logger.printDebug(() -> "Reel bar: hidden while a comment sheet shows");
+            }
+            // Facebook's looks can show either again while the sheet is up.
+            if (bar.getVisibility() == View.VISIBLE) bar.setVisibility(View.INVISIBLE);
+            if (label.getVisibility() == View.VISIBLE) label.setVisibility(View.INVISIBLE);
+            return true;
+        }
+        if (hold == null) return false;
+        sheetHolds.remove(bar);
+        if (bar.getVisibility() == View.INVISIBLE) bar.setVisibility(hold.barWas);
+        if (label.getVisibility() == View.INVISIBLE) label.setVisibility(hold.labelWas);
+        Logger.printDebug(() -> "Reel bar: back, no comment sheet shows");
+        return false;
+    }
+
+    /**
+     * Has [bar]'s window look at the comment sheets {@link #SHEET_LOOK_MS} after it loses or gets
+     * back its focus, which a comment sheet's own window takes as it opens and gives back as it
+     * closes. One watch per window, for every bar drawn in it.
+     */
+    private static void watchSheets(View bar) {
+        if (!bar.isAttachedToWindow()) return;
+        ViewTreeObserver window = bar.getViewTreeObserver();
+        if (!window.isAlive() || !sheetWindows.add(window)) return;
+        window.addOnWindowFocusChangeListener(focused -> {
+            for (long delay : SHEET_LOOK_MS) Utils.runOnMainThreadDelayed(ProgressBar::lookAtSheets, delay);
+        });
+    }
+
+    /** Asks {@link #stepsAsideForSheet} about every bar drawn, for a sheet that opened or closed. */
+    static void lookAtSheets() {
+        try {
+            for (Map.Entry<View, WeakReference<ViewGroup>> drawn : new ArrayList<>(sheetBars.entrySet())) {
+                View bar = drawn.getKey();
+                ViewGroup label = drawn.getValue().get();
+                if (bar != null && label != null) stepsAsideForSheet(label, bar);
+            }
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, "reel bar under comments", failure);
+        }
+    }
+
+    /** Forgets the bars hidden for a sheet and the windows watched. For tests. */
+    static void forgetSheetsForTests() {
+        sheetHolds.clear();
+        sheetBars.clear();
+        sheetWindows.clear();
+    }
+
+    /** How a kept bar and its time label were before a comment sheet hid them. */
+    private static final class SheetHold {
+        final int barWas;
+        final int labelWas;
+
+        SheetHold(int barWas, int labelWas) {
+            this.barWas = barWas;
+            this.labelWas = labelWas;
         }
     }
 
@@ -1621,9 +1932,103 @@ public final class ProgressBar {
      * go to HIDDEN, which a playing reel gets. Only VISIBLE, a paused reel's status, lifts the
      * caption above where the bar and its time go, so while playing the kept bar and its time sat on
      * the caption (#73). True keeps the status VISIBLE; false lets Facebook hide it.
+     *
+     * <p>With Show a reel's time off there's no time to make room for, and the paused layout kept
+     * an empty row between the caption and the bar (#649, S22: caption ending at 1914 over a bar
+     * at 2016, where Facebook's playing layout ends it at 2041, just over the bar's line). So the
+     * caption sits down by the bar while a reel plays and rises with the time when a tap pauses
+     * it, as Facebook has it. Facebook's playing layout leaves the caption no room for a bar, though,
+     * so its last line sat on the kept one (emulator, 1080 by 2400: caption to 2158 over a bar from
+     * 2101), and {@link #playingRoom} gives the caption and the buttons that room.
      */
     public static boolean liftsFooter() {
+        try {
+            if (Utils.settingsReady() && Settings.KEEP_PROGRESS_BAR.get() && !Settings.KEEP_PROGRESS_BAR_TIME.get()) {
+                HookStatus.invoked(FAMILY);
+                HookStatus.bound(FAMILY, "reel caption lift");
+                HookStatus.counted(FAMILY, FOOTER_LEFT_DOWN);
+                return false;
+            }
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, "reel caption lift", failure);
+            return false;
+        }
         return keeps("reel caption lift", FOOTER_LIFTED);
+    }
+
+    /**
+     * The hook ahead of each Reels footer column's test of its status against VISIBLE, the caption's
+     * and the buttons', and ahead of the footer builder's own, with that status. Its name is
+     * remembered on this thread for {@link #playingRoom}.
+     */
+    public static void footerStatus(@Nullable Object status) {
+        footerSeen.set(status instanceof Enum ? ((Enum<?>) status).name() : NO_STATUS);
+    }
+
+    /**
+     * The hook where a Reels footer column adds no lift, which Facebook does for any status but
+     * VISIBLE: what to add instead, with [lift], Facebook's lift for a paused reel (45 dp on the
+     * emulator). With Show a reel's time off a playing reel's footer stays HIDDEN ({@link
+     * #liftsFooter}), and that layout ended the caption's last line, and the reel's date after it,
+     * across the kept bar (#649). So while the bar is kept and the time is off, a playing reel's
+     * caption and buttons get {@link #playingRoomDp} of it. With the time on a long reel's footer
+     * stays VISIBLE and Facebook lifts it, but a short reel's never turns VISIBLE, so its caption
+     * kept the playing layout and the kept time drew over its last line (#646, S22: reels of 30 s or
+     * less). Any status there but a dragged bar's, none included, gets the whole paused lift.
+     * Anything else, Facebook's 0.
+     *
+     * <p>The footer builder asks too, for its own pause caption lift, which is the one the S22's
+     * layout shows (the columns' room never moved its caption). Facebook's own tests of that lift
+     * drop it while a reel plays, so the answer goes straight on the way a kept paused lift does.
+     */
+    public static float playingRoom(float lift) {
+        String status = footerSeen.get();
+        footerSeen.remove();
+        try {
+            HookStatus.invoked(FAMILY);
+            if (status == null || !Utils.settingsReady() || !Settings.KEEP_PROGRESS_BAR.get()) {
+                return 0f;
+            }
+            boolean time = Settings.KEEP_PROGRESS_BAR_TIME.get();
+            float room = 0f;
+            if (time) {
+                if (!STATUS_DRAGGING.equals(status) && !STATUS_VISIBLE.equals(status)) {
+                    HookStatus.bound(FAMILY, FOOTER_ROOM_HOOK);
+                    HookStatus.counted(FAMILY, FOOTER_TIME_ROOM);
+                    room = lift;
+                }
+            } else if (STATUS_HIDDEN.equals(status)) {
+                HookStatus.bound(FAMILY, FOOTER_ROOM_HOOK);
+                HookStatus.counted(FAMILY, FOOTER_BAR_ROOM);
+                room = playingRoomDp(lift);
+            }
+            logRoom(status, time, lift, room);
+            return room;
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, FOOTER_ROOM_HOOK, failure);
+            return 0f;
+        }
+    }
+
+    /**
+     * One debug line each time a footer column's status, the time switch, the paused lift or the
+     * room handed back differs from the last call's, so a device check can follow a reel's footer
+     * through its statuses (a VISIBLE or none column gets a line too, with its 0).
+     */
+    private static void logRoom(String status, boolean time, float lift, float room) {
+        String logged = lift + " " + status + " " + time + " " + room;
+        if (logged.equals(loggedRoom)) return;
+        loggedRoom = logged;
+        Logger.printDebug(() -> "Progress bar: a reel's caption, footer " + status + ", gets " + room
+                + " dp above the kept bar" + (time ? " and its time" : "") + ", of the paused lift of " + lift + " dp");
+    }
+
+    /**
+     * The room under a playing reel's caption for the kept bar alone: [lift], Facebook's paused lift
+     * for the bar and its time, less the time's row, and never under {@link #BAR_ROOM_DP}.
+     */
+    static float playingRoomDp(float lift) {
+        return Math.max(BAR_ROOM_DP, lift - TIME_ROW_DP);
     }
 
     /**

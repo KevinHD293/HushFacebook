@@ -68,6 +68,7 @@ import app.morphe.extension.facebook.feed.FoldLines;
 import app.morphe.extension.facebook.feed.PostSources;
 import app.morphe.extension.facebook.feed.PostWords;
 import app.morphe.extension.facebook.feed.PostAge;
+import app.morphe.extension.facebook.feed.ProfilePictures;
 import app.morphe.extension.facebook.feed.ReactionCeiling;
 import app.morphe.extension.facebook.feed.TopicPacks;
 import app.morphe.extension.facebook.feed.TranslateLanguages;
@@ -89,6 +90,7 @@ import app.morphe.extension.facebook.menu.MenuTiles;
 import app.morphe.extension.facebook.misc.PostMenuItems;
 import app.morphe.extension.facebook.misc.RefreshRate;
 import app.morphe.extension.facebook.misc.ShareSheetItems;
+import app.morphe.extension.facebook.misc.ReelsTextSize;
 import app.morphe.extension.facebook.misc.TextSize;
 import app.morphe.extension.facebook.theme.AccentColor;
 import app.morphe.extension.facebook.theme.AmoledBackground;
@@ -137,6 +139,7 @@ import app.morphe.extension.facebook.chats.ChatBackground;
 import app.morphe.extension.facebook.settings.ValueRows.PostAgeRow;
 import app.morphe.extension.facebook.settings.ValueRows.ReactionCeilingRow;
 import app.morphe.extension.facebook.settings.ValueRows.RefreshRateRow;
+import app.morphe.extension.facebook.settings.ValueRows.ReelsTextSizeRow;
 import app.morphe.extension.facebook.settings.ValueRows.TextSizeRow;
 import app.morphe.extension.facebook.settings.ValueRows.DownloadActionRow;
 import app.morphe.extension.facebook.settings.ValueRows.FeedsSubtabRow;
@@ -2456,6 +2459,43 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
     }
 
     /**
+     * Text size on the Reels tab (#649): Text size's, or a share of the phone's font size of its
+     * own. Like the Text size row, its values are the setting's own names and its summary says
+     * what the choice does.
+     */
+    static ReelsTextSizeRow reelsTextSizeRow(Context context) {
+        ReelsTextSizeRow row = new ReelsTextSizeRow(context);
+        row.setKey(Settings.REELS_TEXT_SIZE.key);
+        row.setTitle(L10n.t("Text size on the Reels tab"));
+        row.setDialogTitle(L10n.t("Text size on the Reels tab"));
+        row.setNegativeButtonText(L10n.t("Cancel"));
+        ReelsTextSize.Size[] choices = ReelsTextSize.Size.values();
+        CharSequence[] entries = new CharSequence[choices.length];
+        CharSequence[] values = new CharSequence[choices.length];
+        for (int i = 0; i < choices.length; i++) {
+            entries[i] = reelsTextSizeLabel(choices[i]);
+            values[i] = choices[i].name();
+        }
+        row.setEntries(entries);
+        row.setEntryValues(values);
+        row.setValue(Settings.REELS_TEXT_SIZE.savedValue().name());
+        return row;
+    }
+
+    /** What the list calls [size]: 100% reads as Facebook has it, as it does under Text size. */
+    static String reelsTextSizeLabel(ReelsTextSize.Size size) {
+        if (size.scale == null) return L10n.t("Same as Text size");
+        return textSizeLabel(size.scale);
+    }
+
+    /** What a choice does, for the row's summary. */
+    static String reelsTextSizeSummary(ReelsTextSize.Size size) {
+        if (size.scale == null) return L10n.t("Text on the Reels tab follows Text size, like the rest of Facebook.");
+        return L10n.f("Text on the Reels tab is %1$s of the size your phone's font size setting gives it, whatever "
+                + "Text size is set to. Restart Facebook to see the change.", size.scale.label());
+    }
+
+    /**
      * The reaction ceiling, with Hide posts by words in the build. Like the accent row, its values
      * are the setting's own names and its summary says what the choice does.
      */
@@ -2521,8 +2561,8 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         return row;
     }
 
-    /** What the list calls [age]. */
-    static String postAgeLabel(PostAge age) {
+    /** What the list calls [age], and the Home tab's list of ages too (#669). */
+    public static String postAgeLabel(PostAge age) {
         switch (age) {
             case TWELVE_HOURS:
                 return L10n.t("12 hours");
@@ -3256,6 +3296,52 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         return L10n.f("The rounded tab bar keeps %1$s percent of its height.", RoundedTabBar.heightPercent(text));
     }
 
+    /** Hide profile pictures' Picture size on posts row (#633). */
+    static ValueRows.PercentRow postPictureSizeRow(Context context) {
+        return percentRow(context, Settings.POST_PICTURE_SIZE, L10n.t("Picture size on posts"),
+                L10n.f("The profile picture at the top of posts, in dp, from %1$s to %2$s. Facebook draws it at one "
+                        + "of its own sizes, so a size in between goes to the nearest one. Leave it blank for %3$s.",
+                        ProfilePictures.POST_SIZES_MIN, ProfilePictures.POST_SIZES_MAX, ProfilePictures.DEFAULT_POST_DP),
+                ProfilePictures.DEFAULT_POST_DP, HushfacebookPreferenceFragment::postPictureSizeSummary);
+    }
+
+    /** What the Picture size on posts row says for [text], the digits typed there. */
+    static String postPictureSizeSummary(String text) {
+        return L10n.f("Pictures on posts show at %1$s dp.", ProfilePictures.postSizeOf(text));
+    }
+
+    /** Hide profile pictures' Picture size on comments row (#633). */
+    static ValueRows.PercentRow commentPictureSizeRow(Context context) {
+        return percentRow(context, Settings.COMMENT_PICTURE_SIZE, L10n.t("Picture size on comments"),
+                L10n.f("The profile picture beside comments, in dp, from %1$s to %2$s. Facebook draws it at one of "
+                        + "its own sizes, so a size in between goes to the nearest one, and replies' pictures follow in "
+                        + "proportion. Leave it blank for %3$s.", ProfilePictures.COMMENT_SIZES_MIN,
+                        ProfilePictures.COMMENT_SIZES_MAX, ProfilePictures.DEFAULT_COMMENT_DP),
+                ProfilePictures.DEFAULT_COMMENT_DP, HushfacebookPreferenceFragment::commentPictureSizeSummary);
+    }
+
+    /** What the Picture size on comments row says for [text], the digits typed there. */
+    static String commentPictureSizeSummary(String text) {
+        return L10n.f("Pictures beside comments show at %1$s dp.", ProfilePictures.commentSizeOf(text));
+    }
+
+    /** Hide profile pictures' Picture size on reels row (#633). */
+    static ValueRows.PercentRow reelPictureSizeRow(Context context) {
+        return percentRow(context, Settings.REEL_PICTURE_SIZE, L10n.t("Picture size on reels"),
+                L10n.f("The profile picture next to a reel's author, in dp, from %1$s to %2$s. Facebook draws it at "
+                        + "%3$s to %4$s depending on where the reel plays. Leave it blank for Facebook's size.",
+                        ProfilePictures.REEL_SIZES_MIN, ProfilePictures.REEL_SIZES_MAX,
+                        ProfilePictures.FACEBOOK_REEL_DP_MIN, ProfilePictures.FACEBOOK_REEL_DP_MAX),
+                ProfilePictures.FACEBOOK_REEL_DP_MAX, HushfacebookPreferenceFragment::reelPictureSizeSummary);
+    }
+
+    /** What the Picture size on reels row says for [text], the digits typed there. */
+    static String reelPictureSizeSummary(String text) {
+        int chosen = ProfilePictures.reelChosen(text);
+        if (chosen == 0) return L10n.t("Pictures on reels show at Facebook's size.");
+        return L10n.f("Pictures on reels show at %1$s dp.", chosen);
+    }
+
     /** What the Emoji after the logo row says for [text], the emoji typed there. */
     static String logoEmojiSummary(String text) {
         String shown = LogoEmoji.clean(text);
@@ -3527,6 +3613,8 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
             ((TextSizeRow) listPreference).showSummary();
         } else if (listPreference instanceof RefreshRateRow) {
             ((RefreshRateRow) listPreference).showSummary();
+        } else if (listPreference instanceof ReelsTextSizeRow) {
+            ((ReelsTextSizeRow) listPreference).showSummary();
         } else if (listPreference instanceof NewRowMarkRow) {
             ((NewRowMarkRow) listPreference).showSummary();
         } else if (listPreference instanceof HeaderFontRow) {

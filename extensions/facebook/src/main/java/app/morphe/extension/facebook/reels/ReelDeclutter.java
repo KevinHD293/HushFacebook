@@ -175,6 +175,10 @@ public final class ReelDeclutter {
     static final String AI_LABEL_ATTRIBUTION = "XFBFBShortsGenAITransparencyAttribution";
     /** Counted under its own name each time a reel's attribution list is handed over without its AI label. */
     static final String AI_LABEL_ROUTE = "Reel AI label";
+    /** Counted under its own name each time Facebook words a reel's AI label for the line under its author. */
+    static final String AI_WORDS_ROUTE = "Reel AI label words";
+    /** Counted under its own name each time Facebook builds a reel's "AI content" button for the line under its author. */
+    static final String AI_BUTTON_ROUTE = "Reel AI label button";
 
     /** Counted under its own name for each reel caption built, and each run of hashtags left off one (#594). */
     static final String HASHTAGS_ROUTE = "Reel caption hashtags";
@@ -255,6 +259,8 @@ public final class ReelDeclutter {
     static final String DATE_CAPTION_LEFT_OUT = "caption date left out";
     /** Counted under the date's name each time Facebook's date after a reel's caption is drawn where it wasn't going to be (#490). */
     static final String DATE_AFTER_CAPTION = "date after caption";
+    /** Counted under the date's name each time a closed caption gets Facebook's date row, which only an open caption had (#490). */
+    static final String DATE_CLOSED_CAPTION = "date after closed caption";
     /** Counted under the date's name each time the date under a reel's author is left off for the one after its caption (#490). */
     static final String DATE_MOVED_OFF_AUTHOR = "date moved off author line";
     /** Counted under the date's name each time the date stays under the author of a reel with no caption to go after (#490). */
@@ -440,10 +446,59 @@ public final class ReelDeclutter {
     }
 
     /**
+     * Injection point, right before Facebook hands back its words for a reel's GenAI attribution, the
+     * label on the line under the author (#574): the words, "AI content" or "AI info", or null while
+     * Hide the AI content label on reels is on. Facebook words that label from the attribution itself,
+     * whichever list it came in, and leaves out a label it gets no words for. Never throws: anything
+     * going wrong answers the words it was handed.
+     */
+    @Nullable
+    public static String aiLabelWords(@Nullable String words) {
+        try {
+            HookStatus.invoked(FamilyNames.REEL_DECLUTTER);
+            if (words == null) return null;
+            FeedFilterCounters.sawList(AI_WORDS_ROUTE, 1);
+            if (!Utils.settingsReady() || !Settings.HIDE_REEL_AI_LABEL.get()) return words;
+            FeedFilterCounters.removed(AI_WORDS_ROUTE, 1, AI_LABEL_ATTRIBUTION);
+            logOnce(AI_WORDS_ROUTE, () -> "Reel AI label: left off the line under the author");
+            return null;
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.REEL_DECLUTTER, "reel AI label words", failure);
+            return words;
+        }
+    }
+
+    /**
+     * Injection point, right before Facebook hands back the "AI content" or "AI info" button it built
+     * for the line under a reel's author (#574): whether to leave it out, as Facebook does for a reel
+     * that isn't labeled. Facebook builds that button from the reel's own AI fields, not from its
+     * attributions, so the attribution filters never see it. Never throws: anything going wrong keeps
+     * Facebook's button.
+     *
+     * @param button the button Facebook built, or null when the reel has none.
+     */
+    public static boolean hideAiLabelButton(@Nullable Object button) {
+        try {
+            HookStatus.invoked(FamilyNames.REEL_DECLUTTER);
+            if (button == null) return false;
+            FeedFilterCounters.sawList(AI_BUTTON_ROUTE, 1);
+            if (!Utils.settingsReady() || !Settings.HIDE_REEL_AI_LABEL.get()) return false;
+            FeedFilterCounters.removed(AI_BUTTON_ROUTE, 1, AI_LABEL_ATTRIBUTION);
+            logOnce(AI_BUTTON_ROUTE, () -> "Reel AI label: left the AI content button off the line under the author");
+            return true;
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.REEL_DECLUTTER, "reel AI label button", failure);
+            return false;
+        }
+    }
+
+    /**
      * Injection point, right after the builder of a reel caption's text is handed the caption (#594),
-     * so the collapsed caption, the open one and its dark box all start from what this answers. The
-     * caption without its hashtag runs while Hide hashtags in reel captions is on ({@link ReelHashtags}),
-     * or the one Facebook gave. Never throws: a failure answers Facebook's caption.
+     * so the collapsed caption, the open one and its dark box all start from what this answers. The open
+     * description some reels show instead, a title above the caption, puts its text into the same builder
+     * on its own, and each of those puts comes here too. The caption without its hashtag runs while Hide
+     * hashtags in reel captions is on ({@link ReelHashtags}), or the one Facebook gave. Never throws: a
+     * failure answers Facebook's caption.
      *
      * @param caption the caption Facebook put into the builder, null or empty for a reel without one.
      */
@@ -1125,6 +1180,30 @@ public final class ReelDeclutter {
     }
 
     /**
+     * Injection point, in a reel caption's render, handed whether the caption is open, the first thing
+     * Facebook checks before it asks {@link #captionDateShows} about the date row after the caption
+     * (#490). Facebook only dates an open caption, so with Post date after the caption on, a closed
+     * caption had no row to carry the date and the line under the author had already given it up:
+     * the date showed nowhere. Yes while both switches are on, so every caption gets the row. Never
+     * throws: anything going wrong answers what it was handed.
+     */
+    public static boolean captionDateOpen(boolean open) {
+        try {
+            HookStatus.invoked(FamilyNames.REEL_DECLUTTER);
+            if (open) return true;
+            if (!Utils.settingsReady() || !Settings.SHOW_REEL_POST_DATE.get() || !Settings.REEL_POST_DATE_AFTER_CAPTION.get()) {
+                return false;
+            }
+            FeedFilterCounters.removed(DATE_ROUTE, 1, DATE_CLOSED_CAPTION);
+            logOnce(DATE_CLOSED_CAPTION, () -> "Reel post date: dated a closed caption");
+            return true;
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.REEL_DECLUTTER, DATE_CLOSED_CAPTION, failure);
+            return open;
+        }
+    }
+
+    /**
      * Injection point, in the helper that builds the post date under a reel's or a full-screen
      * video's author, handed the server switch's answer to whether that line is drawn, right before
      * the helper draws nothing for a no (#296), and the reel's story. True while the switch is on, so
@@ -1680,17 +1759,23 @@ public final class ReelDeclutter {
      * Injection point, in the reel footer, handed the speaker button Facebook just built, or null
      * when it built none (#190). Answers null while the switch is on, so the footer's own null check
      * leaves the button out. Asks {@link #showsSoundButton}, so both places the speaker can come
-     * from answer to one switch and count the same way.
+     * from answer to one switch and count the same way. Answers null too while the video controls
+     * build the speaker above the play button instead ({@link PausedReelButtons#takesFooterSpeaker}, #665).
      *
      * @param button the speaker button's component, or null.
      */
     public static Object soundButton(Object button) {
+        if (button != null && PausedReelButtons.takesFooterSpeaker()) return null;
         return button == null || showsSoundButton(true) ? button : null;
     }
 
-    /** Whether Move the speaker above the three dots is on. */
+    /**
+     * Whether Move the speaker above the three dots is on, and Speaker above the play button doesn't
+     * take the speaker to the video controls first (#665).
+     */
     private static boolean movesSpeaker() {
-        return Utils.settingsReady() && Settings.REEL_SPEAKER_ABOVE_MENU.get();
+        return Utils.settingsReady() && Settings.REEL_SPEAKER_ABOVE_MENU.get()
+                && !PausedReelButtons.takesFooterSpeaker();
     }
 
     /** The mark for the reel, or null. Call with {@link #MOVED_SPEAKERS} held. */

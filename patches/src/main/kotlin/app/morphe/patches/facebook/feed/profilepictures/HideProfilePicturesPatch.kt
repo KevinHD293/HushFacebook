@@ -13,6 +13,7 @@ import app.morphe.patches.facebook.feed.holdsString
 import app.morphe.patches.facebook.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.facebook.misc.extension.enableStatus
 import app.morphe.patches.facebook.misc.extension.facebookExtensionPatch
+import app.morphe.patches.facebook.misc.extension.patchLog
 import app.morphe.patches.facebook.misc.extension.requireStatusMethod
 import app.morphe.patches.facebook.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
@@ -20,6 +21,7 @@ import app.morphe.util.addInstructionsAtControlFlowLabel
 import app.morphe.util.classDefForEachReferencing
 import app.morphe.util.executeBytecode
 import app.morphe.util.findMutableMethodOf
+import app.morphe.util.returnEarly
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
@@ -80,9 +82,10 @@ private val NULL_LOADS = setOf(Opcode.CONST_4, Opcode.CONST_16)
 @Suppress("unused")
 val hideProfilePicturesPatch = patch(
     name = "Hide profile pictures",
-    description = "Switches that take the profile picture off the top of posts and off comments, so the name " +
-        "starts where the picture was. Both start off. Turn them on in Hushfacebook settings > News feed and " +
-        "Comments and writing.",
+    description = "Switches that take the profile picture off the top of posts, off comments and off reels, so " +
+        "the name starts where the picture was, a size for each of those pictures, and switches that draw the ones " +
+        "on posts, comments and the friends list, or the ones on reels, as rounded squares. Everything starts off. Find them in " +
+        "Hushfacebook settings > News feed, Comments and writing, and Reels and Watch.",
 ) {
     category("Feed")
     dependsOn(settingsPatch, facebookExtensionPatch)
@@ -91,6 +94,27 @@ val hideProfilePicturesPatch = patch(
     executeBytecode {
         requireStatusMethod("profilePictures")
         hideProfilePictures()
+        sizeProfilePictures()
+        // #670: the friends list's pictures, squared with the posts' switch.
+        try {
+            squareFriendPictures()
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so the friends list keeps Facebook's round profile pictures.")
+        }
+        // #633: a reel's author line has a picture of its own, sized and left out apart from posts'.
+        try {
+            sizeReelPictures()
+            mutableClassDefBy(PROFILE_PICTURES).methods.single { it.name == "reelPicturesInBuild" }.returnEarly(true)
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so reels keep Facebook's profile picture and its size.")
+        }
+        // #633: and drawn square, ring included, with a switch of its own.
+        try {
+            squareReelPictures().forEach { patchLog.warning("$it.") }
+            mutableClassDefBy(PROFILE_PICTURES).methods.single { it.name == "reelSquareInBuild" }.returnEarly(true)
+        } catch (exception: PatchException) {
+            patchLog.warning("${exception.message}, so reels keep Facebook's round profile picture.")
+        }
         enableStatus("profilePictures")
     }
 }
