@@ -100,6 +100,7 @@ import app.morphe.extension.facebook.theme.MarkColors;
 import app.morphe.extension.facebook.theme.MarkColors.Mark;
 import app.morphe.extension.facebook.navigation.HiddenTabs;
 import app.morphe.extension.facebook.navigation.FeedsSubtab;
+import app.morphe.extension.facebook.navigation.GlassRefraction;
 import app.morphe.extension.facebook.navigation.StartTab;
 import app.morphe.extension.facebook.navigation.MarketplaceOnly;
 import app.morphe.extension.facebook.navigation.RoundedTabBar;
@@ -3340,6 +3341,37 @@ public final class HushfacebookPreferenceFragment extends AbstractPreferenceFrag
         int chosen = ProfilePictures.reelChosen(text);
         if (chosen == 0) return L10n.t("Pictures on reels show at Facebook's size.");
         return L10n.f("Pictures on reels show at %1$s dp.", chosen);
+    }
+
+    /** Liquid glass's Glass bend row. */
+    static ValueRows.PercentRow glassBendRow(Context context) {
+        return percentRow(context, Settings.GLASS_BEND, L10n.t("Glass bend"),
+                L10n.f("How far the liquid glass bends the blur at the bars' edges and under the selected tab, in "
+                        + "percent, from %1$s to %2$s. Leave it blank for %3$s.", GlassRefraction.MIN_BEND,
+                        GlassRefraction.MAX_BEND, GlassRefraction.DEFAULT_BEND),
+                GlassRefraction.DEFAULT_BEND, HushfacebookPreferenceFragment::glassBendSummary);
+    }
+
+    /** What the Glass bend row says for [text], the digits typed there. */
+    static String glassBendSummary(String text) {
+        return L10n.f("The liquid glass bends %1$s percent of its standard amount.",
+                GlassRefraction.bendPercent(text));
+    }
+
+    /** Liquid glass's Glass opacity row. */
+    static ValueRows.PercentRow glassOpacityRow(Context context) {
+        return percentRow(context, Settings.GLASS_OPACITY, L10n.t("Glass opacity"),
+                L10n.f("How solid the liquid glass looks over the bars' frost, in percent, from %1$s to "
+                        + "%2$s. Under %3$s lets more frost through, over it lays the bend on thicker. Leave "
+                        + "it blank for %3$s.", GlassRefraction.MIN_OPACITY, GlassRefraction.MAX_OPACITY,
+                        GlassRefraction.DEFAULT_OPACITY),
+                GlassRefraction.DEFAULT_OPACITY, HushfacebookPreferenceFragment::glassOpacitySummary);
+    }
+
+    /** What the Glass opacity row says for [text], the digits typed there. */
+    static String glassOpacitySummary(String text) {
+        return L10n.f("The liquid glass shows at %1$s percent of its standard solidity.",
+                GlassRefraction.opacityPercent(text));
     }
 
     /** Liquid glass's Rainbow rim row. */

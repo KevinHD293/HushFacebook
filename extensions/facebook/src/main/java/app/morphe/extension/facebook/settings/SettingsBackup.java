@@ -594,6 +594,7 @@ public final class SettingsBackup {
             Settings.HOME_TAB_POST_AGE,
             Settings.TRANSLUCENT_BARS,
             Settings.ROUNDED_TAB_BAR,
+            Settings.LIQUID_GLASS_BARS,
             Settings.GLASS_TAB_BAR,
             Settings.HIDE_STATUS_BAR,
             Settings.CENTER_FEED_ON_BIG_SCREENS,
