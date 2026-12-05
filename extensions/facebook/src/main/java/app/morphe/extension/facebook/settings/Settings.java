@@ -227,6 +227,13 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_hide_back_reminder", FALSE, Setting.parent(BACK_KEEPS_HOME));
 
     /**
+     * Back on Home sends Facebook to the background, at the top of the feed or not, so the feed
+     * neither scrolls up nor reloads (#675). Ahead of Back leaves Home where it is when both are on.
+     */
+    public static final BooleanSetting BACK_LEAVES_FACEBOOK =
+            new BooleanSetting("hushfacebook_back_leaves_facebook", FALSE);
+
+    /**
      * Feed posts Facebook's own detection marked as made with AI. Off until one AI-labeled and one
      * ordinary post have been recorded on a signed-in feed and the rule told them apart.
      */
@@ -3335,6 +3342,22 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushfacebook_settings_menu_row", TRUE);
 
     /**
+     * The settings home shows its sections as tiles in two columns, three on a wide screen
+     * ({@link CategoryGrid}), in place of a row each. A tap on a tile opens its section under the
+     * tiles. Off by default. A look of this screen and nothing in Facebook, so it's kept while paused.
+     */
+    public static final BooleanSetting CATEGORY_GRID =
+            new BooleanSetting("hushfacebook_settings_category_grid", FALSE);
+
+    /**
+     * Each switch on the settings screen shows its name alone, with its description behind a small
+     * "i" at the end of the name ({@link DescriptionInfo}). Off by default. A look of this screen and
+     * nothing in Facebook, so it's kept while paused.
+     */
+    public static final BooleanSetting DESCRIPTIONS_BEHIND_INFO =
+            new BooleanSetting("hushfacebook_settings_descriptions_behind_info", FALSE);
+
+    /**
      * A cold start, and a return after {@link #APP_LOCK_AFTER}, ask for the phone's screen lock
      * before Facebook shows ({@link app.morphe.extension.facebook.misc.AppLock}). The settings
      * entry's own switch, so every build has it ({@link PatchFamily#ENTRY_SWITCHES}). Off by default.
@@ -4037,6 +4060,18 @@ public class Settings extends BaseSettings {
             new StringSetting("hushfacebook_header_picture", "");
 
     /**
+     * The name of a picture of your own shown behind the Home feed, fixed while the posts scroll
+     * over it ({@link app.morphe.extension.facebook.navigation.HomeFeedPicture}, #672). Empty keeps
+     * Facebook's background, and so do a paused Facebook and every other tab. Only the settings
+     * screen writes it, after the shrunk copy has been written to Facebook's files. Asked as each
+     * frame of the main screen draws, so a change shows when these settings close. It isn't a
+     * switch, and a settings file leaves it out: the picture can't travel in one, and the name alone
+     * would point at nothing on another phone.
+     */
+    public static final StringSetting HOME_FEED_PICTURE =
+            new StringSetting("hushfacebook_home_feed_picture", "");
+
+    /**
      * The icon on the home screen and in the app drawer ({@link
      * app.morphe.extension.facebook.misc.AppIcon}, #467): the one Morphe drew when you patched, or one
      * of the patch's own. It changes once Facebook goes to the background, and a pause leaves it as
@@ -4712,6 +4747,8 @@ public class Settings extends BaseSettings {
         // The launcher shortcut, the logo's long press and the Menu row are ways back to the settings
         // screen, where a pause is lifted, so a pause neither brings them back nor takes them away (#146).
         Setting.keepWhenPaused(SETTINGS_SHORTCUT, SETTINGS_LOGO_PRESS, SETTINGS_MENU_ROW);
+        // Tiles and the info button change how this screen looks, never Facebook, so a pause leaves them.
+        Setting.keepWhenPaused(CATEGORY_GRID, DESCRIPTIONS_BEHIND_INFO);
         // The home screen icon is how Facebook is found, like the one Morphe drew, which a pause
         // leaves too (#467).
         Setting.keepWhenPaused(APP_ICON);

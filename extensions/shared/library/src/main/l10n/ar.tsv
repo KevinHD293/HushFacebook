@@ -280,6 +280,8 @@ Autoplay, quality and sound	التشغيل التلقائي والجودة وا�
 Back	رجوع
 Back 10 seconds	10 ثوانٍ للخلف
 Back keeps your place without saying "Press Back again to go to the top".	الرجوع يُبقي موضعك دون أن يقول "اضغط رجوع مرة أخرى للانتقال إلى الأعلى".
+Back on Home leaves Facebook	الرجوع في الرئيسية يغادر فيسبوك
+Pressing Back on Home sends Facebook to the background, like the Home button, so the feed doesn't jump to the top or reload. It's where you left it when you come back.	الضغط على الرجوع في الرئيسية يرسل فيسبوك إلى الخلفية مثل زر الشاشة الرئيسية، فلا تقفز الخلاصة إلى الأعلى ولا يُعاد تحميلها. عندما تعود تجدها حيث تركتها.
 Back leaves Home where it is	الرجوع يترك الرئيسية حيث هي
 Back to Clean mode	العودة إلى الوضع النظيف
 Back to defaults	العودة إلى الافتراضي
@@ -2531,3 +2533,71 @@ The top bar is one solid color. Type a second code to fade into it from left to 
 %1$s waits for a top bar color to fade from.	ينتظر %1$s لون شريط علوي يبدأ منه التدرج.
 # context: summary of Top bar second color; %1$s is Top bar color's code and %2$s the second color's code
 The top bar fades from %1$s on the left to %2$s on the right.	يتدرج الشريط العلوي من %1$s على اليسار إلى %2$s على اليمين.
+# context: row title under Appearance > App icon and header, after Home header picture; a picture shown behind the list of posts on the Home tab (#672)
+Home feed picture	صورة خلف خلاصة الرئيسية
+# context: row under Home feed picture that takes the picture away
+Remove the feed picture	إزالة صورة الخلاصة
+# context: summary under Remove the feed picture
+Takes the picture away from behind your Home feed, so Facebook's own background shows again.	يزيل الصورة من خلف خلاصة الرئيسية، فتظهر خلفية فيسبوك الخاصة مجددًا.
+# context: summary under Home feed picture when nothing is picked
+No picture chosen. Choose one to show behind your Home feed.	لم تُختر صورة. اختر واحدة لتظهر خلف خلاصة الرئيسية.
+# context: summary under Home feed picture and the toast after a pick; %1$s is the picked file's name
+Selected %1$s. It shows behind your Home feed.	تم تحديد %1$s. تظهر خلف خلاصة الرئيسية.
+# context: toast when the file picked for Home feed picture can't be read as a picture
+That isn't a picture Android can open. The picture behind your feed didn't change.	تلك ليست صورة يمكن لأندرويد فتحها. لم تتغير الصورة خلف خلاصتك.
+# context: toast when the file picked for Home feed picture is too large; %1$d is a number of megabytes
+That picture is over %1$d MB. The picture behind your feed didn't change.	تلك الصورة أكبر من %1$d ميغابايت. لم تتغير الصورة خلف خلاصتك.
+# context: toast when the file picked for Home feed picture can't be opened
+Couldn't open that file. The picture behind your feed didn't change.	تعذّر فتح ذلك الملف. لم تتغير الصورة خلف خلاصتك.
+# context: toast after Remove the feed picture
+Feed picture removed.	أُزيلت صورة الخلاصة.
+# context: toast when Remove the feed picture couldn't save
+Couldn't remove the feed picture. Try again.	تعذّر إزالة صورة الخلاصة. حاول مجددًا.
+# context: toast when the app holding the picture picked for Home feed picture doesn't answer in time
+The app holding that picture is taking too long, so Hushfacebook stopped waiting. The picture behind your feed didn't change.	التطبيق الذي يحمل تلك الصورة يستغرق وقتًا طويلًا، لذلك توقف Hushfacebook عن الانتظار. لم تتغير الصورة خلف خلاصتك.
+# context: settings home: name of a group of sections, shown over News feed and on its chip; the group holds News feed, Comments and writing, Search, Marketplace and Meta's other products
+Feed and posts	الخلاصة والمنشورات
+# context: settings home: name of a group of sections, shown over Chats and Messenger and on its chip; the group holds Chats and Messenger, Notifications and Links and sharing
+People and chats	الأشخاص والمحادثات
+# context: settings home: name of a group of sections, shown over Opening Facebook and on its chip; the group holds Opening Facebook, Tabs and navigation, Menu and Appearance
+Look and layout	المظهر والتخطيط
+# context: settings home: name of a group of sections, shown over Privacy and on its chip; the group holds Privacy, Updates, Built-in changes, Pause, backup and diagnostics, and About
+Privacy and Hushfacebook	الخصوصية وHushfacebook
+# context: settings home: short line under the Chats and Messenger section saying what's in it
+Messenger and a cleaner Chats list	ماسنجر وقائمة محادثات أنظف
+# context: settings home: short line under the Menu section saying what's in it (rows of Facebook's menu, ads in its games)
+Menu rows and game ads	صفوف القائمة وإعلانات الألعاب
+# context: settings home: short line under the Meta's other products section saying what's in it
+Meta AI buttons and app promotions	أزرار Meta AI والترويج للتطبيقات
+# context: settings home: short line under the Search section saying what's in it
+Search history and result filters	سجل البحث وعوامل تصفية النتائج
+# context: settings home: short line under the Marketplace section saying what's in it (sponsored listings, search options)
+Ad listings and search rules	القوائم الإعلانية وقواعد البحث
+# context: settings home: short line under the Notifications section saying what's in it (kinds of notification to block, hours they stay quiet)
+Kinds to block and quiet hours	الأنواع التي تُحظر وساعات الهدوء
+# context: settings home: short line under the Links and sharing section saying what's in it
+Where links open and the share sheet	أين تُفتح الروابط وورقة المشاركة
+# context: settings home: short line under the Privacy section saying what's in it
+Read receipts and Facebook's tracking	إيصالات القراءة وتتبّع فيسبوك
+# context: settings home: short line under the Updates section saying what's in it (Facebook's update prompts, Hushfacebook's new versions)
+Update prompts and new releases	مطالبات التحديث والإصدارات الجديدة
+# context: settings home: short line under the Appearance section saying what's in it (the look of Facebook and of this settings screen)
+How Facebook and this screen look	مظهر فيسبوك وهذه الشاشة
+# context: settings home: short line under the Built-in changes section, which lists what the patches picked when patching do with no switch
+What the patches you picked always do	ما تفعله التعديلات التي اخترتها دائمًا
+# context: settings home: short line under the Pause, backup and diagnostics section saying what's in it
+Settings backups and bug reports	نسخ الإعدادات الاحتياطية وتقارير الأخطاء
+# context: settings home: short line under the About section saying what's in it
+Version number and licenses	رقم الإصدار والتراخيص
+# context: Appearance: subheading over the two choices for how this Hushfacebook settings screen itself looks (Sections as tiles, Descriptions behind an info button)
+Settings screen	شاشة الإعدادات
+# context: Appearance > Settings screen: switch title; the sections on the first page of these settings (News feed, Stories, Privacy and so on) show as tiles in a grid instead of one row each
+Sections as tiles	الأقسام كمربعات
+# context: summary under Sections as tiles
+Shows the sections as tiles in two columns instead of rows. Tap a tile to open its section under the tiles.	يعرض الأقسام كمربعات في عمودين بدلًا من صفوف. انقر على مربع لفتح قسمه أسفل المربعات.
+# context: Appearance > Settings screen: switch title; each switch on this settings screen shows its name alone, with its description behind a small i button at the end of the name
+Descriptions behind an info button	الأوصاف خلف زر المعلومات
+# context: summary under Descriptions behind an info button; the i is the small round button drawn at the end of a switch's name
+Shows each switch by its name alone. Tap the i next to a name to read what it does.	يعرض كل مفتاح بالاسم وحده. انقر على حرف i بجانب الاسم لقراءة وظيفته.
+# context: red last line under a switch whose change reaches Meta's servers (a seen mark held back, a request changed), next to a red ! icon; also read by screen readers with the row
+Meta can see this. Using it can get your account suspended.	يمكن لـ Meta رؤية هذا. قد يؤدي استخدامه إلى تعليق حسابك.

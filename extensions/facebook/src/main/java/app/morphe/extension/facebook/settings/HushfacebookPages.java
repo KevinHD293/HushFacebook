@@ -368,6 +368,22 @@ final class HushfacebookPages {
             appearance.addPreference(picture.wayBack);
             picture.show();
         }
+        if (build.contains(PatchFamily.BOTTOM_TAB_BAR)) {
+            // The main screen's frame asks for it, so a new picture shows when these settings close (#672).
+            PictureRow feedPicture = new PictureRow(page, context, HeaderPicturePreference.FEED);
+            feedPicture.wayBack = new PictureRow(page, context, HeaderPicturePreference.FEED_REMOVE);
+            appearance.addPreference(feedPicture);
+            appearance.addPreference(feedPicture.wayBack);
+            feedPicture.show();
+        }
+        // The settings entry's own, so every build has them, and a pause leaves them as they are.
+        // This screen reads them as it draws, so a change shows at once.
+        subheading(appearance, L10n.t("Settings screen"));
+        appearance.addPreference(toggle(context, Settings.CATEGORY_GRID,
+                L10n.t("Shows the sections as tiles in two columns instead of rows. Tap a tile to open its section "
+                        + "under the tiles.")));
+        appearance.addPreference(toggle(context, Settings.DESCRIPTIONS_BEHIND_INFO,
+                L10n.t("Shows each switch by its name alone. Tap the i next to a name to read what it does.")));
     }
 
     /** Built-in changes: what the patches picked in Morphe Manager do, which no switch changes. */

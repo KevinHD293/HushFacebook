@@ -111,7 +111,9 @@ import app.morphe.extension.shared.settings.StringSetting;
  * action, tab, comment order or lock time this build doesn't offer, or comes from a newer version changes
  * nothing.
  * <p>The release check stays out of the file: it puts the phone online, so it's switched on
- * from the phone's own screen, never by a file.
+ * from the phone's own screen, never by a file. So do the names of the Home header picture and
+ * the Home feed picture (#230, #672): only this install holds their shrunk copies, and a name
+ * alone would point at nothing on another phone.
  *
  * <p>Call the file and preference work on a worker thread. An export reads what it writes on the
  * main thread first ({@link Saved}), so its file is one whole set of choices.
@@ -166,6 +168,7 @@ public final class SettingsBackup {
             Settings.RETURN_REFRESH_NO_LIMIT,
             Settings.BACK_KEEPS_HOME,
             Settings.HIDE_BACK_REMINDER,
+            Settings.BACK_LEAVES_FACEBOOK,
             Settings.HIDE_AI_DETECTED_POSTS,
             Settings.HIDE_AI_LABELLED_POSTS,
             Settings.HIDE_META_AI_FEED_UNITS,
@@ -547,6 +550,8 @@ public final class SettingsBackup {
             Settings.SETTINGS_SHORTCUT,
             Settings.SETTINGS_LOGO_PRESS,
             Settings.SETTINGS_MENU_ROW,
+            Settings.CATEGORY_GRID,
+            Settings.DESCRIPTIONS_BEHIND_INFO,
             Settings.APP_LOCK,
             Settings.SAVE_CRASH_FILE,
             Settings.CLOSE_WHEN_LEFT,
